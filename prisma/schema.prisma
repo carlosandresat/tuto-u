@@ -266,17 +266,21 @@ model SessionReport {
   @@map("session_reports")
 }
 
-// Periodo académico (dos por año). Las fechas son UTC: `startsAt` inclusivo,
-// `endsAt` exclusivo, ambos a medianoche de Ecuador (ver src/lib/academic-period.ts).
-// `@@unique([year, term])` es lo que garantiza el máximo de dos periodos por año.
+// Periodo académico: dos semestres por año más un intensivo. Las fechas son
+// UTC: `startsAt` inclusivo, `endsAt` exclusivo, ambos a medianoche de Ecuador
+// (ver src/lib/academic-period.ts). `@@unique([year, term])` es lo que
+// garantiza un solo periodo de cada tipo por año.
 model AcademicPeriod {
-  id            Int         @id @default(autoincrement())
-  year          Int         @db.SmallInt
-  term          Int         @db.SmallInt // 1 = "I", 2 = "II"
-  startsAt      DateTime    @map("starts_at")
-  endsAt        DateTime    @map("ends_at")
-  achievementId Int         @unique @map("achievement_id")
-  achievement   Achievement @relation(fields: [achievementId], references: [id])
+  id            Int          @id @default(autoincrement())
+  year          Int          @db.SmallInt
+  term          Int          @db.SmallInt // 1 = "I", 2 = "II", 3 = intensivo
+  startsAt      DateTime     @map("starts_at")
+  endsAt        DateTime     @map("ends_at")
+  // Solo los semestres (1 y 2) tienen logro de mentor; el intensivo no.
+  achievementId Int?         @unique @map("achievement_id")
+  // Restrict explícito: en una relación opcional Prisma usaría SetNull, y un
+  // semestre que pierde su logro en silencio dejaría de otorgarlo.
+  achievement   Achievement? @relation(fields: [achievementId], references: [id], onDelete: Restrict)
   mentors       MentorAssignment[]
   createdAt     DateTime    @default(now()) @map("created_at")
 

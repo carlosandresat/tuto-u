@@ -1,13 +1,15 @@
 import { db } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
-import { currentPeriodWhere } from "@/lib/academic-period";
+import { startedRegularPeriodWhere } from "@/lib/academic-period";
 
 /**
  * Reglas de negocio del programa de mentores. Única fuente de verdad: los
  * listados, el formulario de reserva y la creación de sesiones pasan por aquí.
  *
  * Un usuario es "mentor activo" si su correo tiene una `MentorAssignment` en
- * el periodo vigente. Las asignaciones van por correo (pueden existir antes
+ * el último semestre que ya empezó. Así los mentores de un semestre siguen
+ * activos durante el intensivo (y cualquier receso) hasta que empiece el
+ * siguiente semestre. Las asignaciones van por correo (pueden existir antes
  * de que la persona se registre) y se guardan en minúsculas; `User.email` NO
  * está normalizado, así que siempre se compara con `normalizeEmail`.
  */
@@ -36,16 +38,29 @@ export function parseMentorEmails(raw: string): { emails: string[]; invalid: str
   };
 }
 
+/** Semestre cuyos mentores están activos en `now`, o null si aún no empezó ninguno. */
+export async function getActiveMentorPeriodId(now: Date = new Date()): Promise<number | null> {
+  const period = await db.academicPeriod.findFirst({
+    where: startedRegularPeriodWhere(now),
+    orderBy: { startsAt: "desc" },
+    select: { id: true },
+  });
+  return period?.id ?? null;
+}
+
 /**
- * De los `userIds` dados, cuáles son mentores activos. Dos consultas fijas sin
- * importar cuántos usuarios entren: úsalo en los listados en vez de llamar a
- * `isActiveMentor` en un bucle.
+ * De los `userIds` dados, cuáles son mentores activos. Tres consultas fijas
+ * sin importar cuántos usuarios entren: úsalo en los listados en vez de llamar
+ * a `isActiveMentor` en un bucle.
  */
 export async function getActiveMentorIds(
   userIds: string[],
   now: Date = new Date()
 ): Promise<Set<string>> {
   if (userIds.length === 0) return new Set();
+
+  const periodId = await getActiveMentorPeriodId(now);
+  if (periodId === null) return new Set();
 
   const users = await db.user.findMany({
     where: { id: { in: userIds } },
@@ -55,7 +70,7 @@ export async function getActiveMentorIds(
   if (emails.length === 0) return new Set();
 
   const assignments = await db.mentorAssignment.findMany({
-    where: { email: { in: emails }, period: currentPeriodWhere(now) },
+    where: { email: { in: emails }, periodId },
     select: { email: true },
   });
   const mentorEmails = new Set(assignments.map((a) => a.email));
@@ -128,7 +143,11 @@ export async function syncMentorAchievements(
   });
   if (assignments.length === 0) return [];
 
-  const achievementIds = assignments.map((a) => a.period.achievementId);
+  // Solo los semestres tienen logro (y solo ellos admiten mentores).
+  const achievementIds = assignments.flatMap((a) =>
+    a.period.achievementId === null ? [] : [a.period.achievementId]
+  );
+  if (achievementIds.length === 0) return [];
   const owned = await db.userAchievement.findMany({
     where: { userId, achievementId: { in: achievementIds } },
     select: { achievementId: true },

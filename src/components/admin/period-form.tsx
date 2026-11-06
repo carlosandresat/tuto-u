@@ -3,11 +3,17 @@
 import { useForm } from "react-hook-form";
 import { useState, useTransition } from "react";
 import { z } from "zod";
+import { format } from "date-fns";
+import { CalendarIcon } from "lucide-react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AcademicPeriodSchema } from "@/schemas";
-import { createAcademicPeriod } from "@/actions/mentors";
+import { createAcademicPeriod } from "@/actions/academic-periods";
+import { formatPeriodDay } from "@/lib/academic-period";
+import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { Calendar } from "@/components/ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -27,6 +33,64 @@ import {
 import { FormError } from "@/components/form-error";
 import { FormSuccess } from "@/components/form-success";
 
+// El formulario trabaja con días de calendario ("YYYY-MM-DD"), no con instantes.
+// El Calendar entrega la medianoche LOCAL del día que se tocó; leer sus
+// componentes locales (date-fns `format`) devuelve exactamente ese día.
+function toCalendarDay(date: Date): string {
+  return format(date, "yyyy-MM-dd");
+}
+
+function fromCalendarDay(day: string): Date | undefined {
+  if (!day) return undefined;
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(year, month - 1, date);
+}
+
+function DayPickerField({
+  value,
+  onChange,
+  disabled,
+  isDayDisabled,
+}: {
+  value: string;
+  onChange: (day: string) => void;
+  disabled: boolean;
+  isDayDisabled?: (date: Date) => boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const selected = fromCalendarDay(value);
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <FormControl>
+          <Button
+            variant="outline"
+            disabled={disabled}
+            className={cn("w-full pl-3 text-left font-normal", !value && "text-muted-foreground")}
+          >
+            {value ? formatPeriodDay(value) : <span>Escoge una fecha</span>}
+            <CalendarIcon className="ml-auto h-4 w-4 opacity-50" />
+          </Button>
+        </FormControl>
+      </PopoverTrigger>
+      <PopoverContent className="w-auto p-0" align="start">
+        <Calendar
+          mode="single"
+          selected={selected}
+          defaultMonth={selected}
+          onSelect={(date) => {
+            onChange(date ? toCalendarDay(date) : "");
+            setOpen(false);
+          }}
+          disabled={isDayDisabled}
+          initialFocus
+        />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function PeriodForm() {
   const [error, setError] = useState<string | undefined>("");
   const [success, setSuccess] = useState<string | undefined>("");
@@ -40,6 +104,7 @@ export function PeriodForm() {
       endsOn: "",
     },
   });
+  const startsOn = form.watch("startsOn");
 
   const onSubmit = (values: z.infer<typeof AcademicPeriodSchema>) => {
     setError("");
@@ -85,12 +150,13 @@ export function PeriodForm() {
                 >
                   <FormControl>
                     <SelectTrigger>
-                      <SelectValue placeholder="I o II" />
+                      <SelectValue placeholder="Escoge el tipo" />
                     </SelectTrigger>
                   </FormControl>
                   <SelectContent>
-                    <SelectItem value="1">I</SelectItem>
-                    <SelectItem value="2">II</SelectItem>
+                    <SelectItem value="1">Semestre I</SelectItem>
+                    <SelectItem value="2">Semestre II</SelectItem>
+                    <SelectItem value="3">Intensivo</SelectItem>
                   </SelectContent>
                 </Select>
                 <FormMessage />
@@ -101,11 +167,13 @@ export function PeriodForm() {
             control={form.control}
             name="startsOn"
             render={({ field }) => (
-              <FormItem>
+              <FormItem className="flex flex-col">
                 <FormLabel>Primer día</FormLabel>
-                <FormControl>
-                  <Input {...field} type="date" disabled={isPending} />
-                </FormControl>
+                <DayPickerField
+                  value={field.value}
+                  onChange={field.onChange}
+                  disabled={isPending}
+                />
                 <FormMessage />
               </FormItem>
             )}
@@ -114,19 +182,29 @@ export function PeriodForm() {
             control={form.control}
             name="endsOn"
             render={({ field }) => (
-              <FormItem>
+              <FormItem className="flex flex-col">
                 <FormLabel>Último día</FormLabel>
-                <FormControl>
-                  <Input {...field} type="date" disabled={isPending} />
-                </FormControl>
+                <DayPickerField
+                  value={field.value}
+                  onChange={field.onChange}
+                  disabled={isPending}
+                  // Ni antes de hoy (un periodo terminado no se puede crear) ni
+                  // antes del primer día.
+                  isDayDisabled={(date) => {
+                    const today = new Date();
+                    today.setHours(0, 0, 0, 0);
+                    const start = fromCalendarDay(startsOn);
+                    return date < today || (start !== undefined && date <= start);
+                  }}
+                />
                 <FormMessage />
               </FormItem>
             )}
           />
         </div>
         <FormDescription>
-          Fechas en hora de Ecuador. Al crear el periodo se crea también su logro
-          &quot;Mentor&quot;.
+          Cada semestre crea también su logro &quot;Mentor&quot;. El intensivo no
+          tiene lista de mentores propia: siguen activos los del semestre anterior.
         </FormDescription>
         <FormError message={error} />
         <FormSuccess message={success} />

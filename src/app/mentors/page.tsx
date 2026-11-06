@@ -8,10 +8,9 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { PeriodForm } from "@/components/mentors/period-form";
 import { MentorListEditor } from "@/components/mentors/mentor-list-editor";
-import { getAcademicPeriods, getMentorAssignments } from "@/data/mentors";
-import type { PeriodStatus } from "@/lib/academic-period";
+import { getMentorAssignments, getMentorPeriods } from "@/data/mentors";
+import { formatPeriodDay, type PeriodStatus } from "@/lib/academic-period";
 import { cn } from "@/lib/utils";
 
 const statusLabel: Record<PeriodStatus, string> = {
@@ -26,7 +25,7 @@ type Props = {
 
 export default async function MentorsPage({ searchParams }: Props) {
   const { period: periodParam } = await searchParams;
-  const periods = await getAcademicPeriods();
+  const periods = await getMentorPeriods();
 
   // Sin selección explícita: el vigente, si no el próximo más cercano, si no el más reciente.
   const selected =
@@ -42,19 +41,25 @@ export default async function MentorsPage({ searchParams }: Props) {
         Mentores
       </h1>
       <p className="text-muted-foreground w-full text-left">
-        Los mentores del periodo vigente aparecen con la etiqueta &quot;Mentor&quot; y
-        dictan los cursos de nivelación sin costo.
+        Los mentores del semestre en curso aparecen con la etiqueta &quot;Mentor&quot; y
+        dictan los cursos de nivelación sin costo. Durante el intensivo siguen
+        activos los del semestre anterior.
       </p>
 
       <div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-5">
         <Card className="lg:col-span-2">
           <CardHeader>
-            <CardTitle>Periodos</CardTitle>
-            <CardDescription>Dos por año. Escoge uno para ver sus mentores.</CardDescription>
+            <CardTitle>Semestres</CardTitle>
+            <CardDescription>
+              Escoge uno para ver sus mentores. Los periodos los crea un
+              administrador.
+            </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-6">
+          <CardContent>
             {periods.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Aún no hay periodos.</p>
+              <p className="text-sm text-muted-foreground">
+                Aún no hay semestres. Pide a un administrador que los cree.
+              </p>
             ) : (
               <ul className="space-y-2">
                 {periods.map((period) => (
@@ -69,7 +74,8 @@ export default async function MentorsPage({ searchParams }: Props) {
                       <div>
                         <p className="font-medium">{period.label}</p>
                         <p className="text-xs text-muted-foreground">
-                          {period.startsOn} → {period.endsOn} · {period.mentorCount} mentor(es)
+                          {formatPeriodDay(period.startsOn)} → {formatPeriodDay(period.endsOn)} ·{" "}
+                          {period.mentorCount} mentor(es)
                         </p>
                       </div>
                       <Badge variant={period.status === "current" ? "default" : "outline"}>
@@ -80,22 +86,18 @@ export default async function MentorsPage({ searchParams }: Props) {
                 ))}
               </ul>
             )}
-            <div className="border-t pt-6">
-              <h3 className="mb-4 font-semibold">Nuevo periodo</h3>
-              <PeriodForm />
-            </div>
           </CardContent>
         </Card>
 
         <Card className="lg:col-span-3">
           <CardHeader>
             <CardTitle>
-              {selected ? `Mentores ${selected.label}` : "Mentores del periodo"}
+              {selected ? `Mentores ${selected.label}` : "Mentores del semestre"}
             </CardTitle>
             <CardDescription>
               {selected
-                ? `${selected.startsOn} → ${selected.endsOn} (hora de Ecuador)`
-                : "Crea un periodo para empezar a agregar mentores."}
+                ? `${formatPeriodDay(selected.startsOn)} → ${formatPeriodDay(selected.endsOn)}`
+                : "Cuando haya un semestre podrás agregar mentores."}
             </CardDescription>
           </CardHeader>
           {selected && (

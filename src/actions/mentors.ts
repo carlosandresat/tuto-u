@@ -4,18 +4,14 @@ import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { requireMentorAdmin } from "@/lib/admin";
-import {
-  getPeriodStatus,
-  isPeriodClosed,
-  periodLabel,
-  periodRangeFromDays,
-  rangesOverlap,
-} from "@/lib/academic-period";
+import { getPeriodStatus, isPeriodClosed, isRegularTerm } from "@/lib/academic-period";
 import { parseMentorEmails, syncMentorAchievementsForEmails } from "@/lib/mentors";
-import { AcademicPeriodSchema, MentorEmailsSchema } from "@/schemas";
+import { MentorEmailsSchema } from "@/schemas";
 
 // La identidad y el permiso salen SIEMPRE de requireMentorAdmin() (auth() + rol
-// leído de la BD); ninguna acción acepta un userId del cliente.
+// leído de la BD); ninguna acción acepta un userId del cliente. Los periodos
+// los crea el admin general (actions/academic-periods.ts); aquí solo se
+// gestionan las listas de mentores, y solo en semestres normales.
 async function authorize(): Promise<{ userId: string } | null> {
   try {
     return await requireMentorAdmin();
@@ -23,104 +19,6 @@ async function authorize(): Promise<{ userId: string } | null> {
     return null;
   }
 }
-
-export const createAcademicPeriod = async (data: z.infer<typeof AcademicPeriodSchema>) => {
-  const admin = await authorize();
-  if (!admin) {
-    return { error: "Usuario NO AUTORIZADO" };
-  }
-
-  const validatedFields = AcademicPeriodSchema.safeParse(data);
-  if (!validatedFields.success) {
-    return { error: "Campos inválidos" };
-  }
-
-  const { year, startsOn, endsOn } = validatedFields.data;
-  const term = Number(validatedFields.data.term);
-  const range = periodRangeFromDays(startsOn, endsOn);
-  const now = new Date();
-  const label = periodLabel({ year, term });
-
-  if (year < now.getUTCFullYear() - 1) {
-    return { error: "No se pueden crear periodos de años anteriores" };
-  }
-  if (isPeriodClosed(range, now)) {
-    return { error: "No se pueden crear periodos que ya terminaron" };
-  }
-
-  try {
-    const existing = await db.academicPeriod.findMany({
-      select: { year: true, term: true, startsAt: true, endsAt: true },
-    });
-    if (existing.some((p) => p.year === year && p.term === term)) {
-      return { error: `El periodo ${label} ya existe` };
-    }
-    const overlapping = existing.find((p) => rangesOverlap(p, range));
-    if (overlapping) {
-      return { error: `Las fechas se solapan con el periodo ${periodLabel(overlapping)}` };
-    }
-
-    // Periodo y logro nacen juntos: un periodo sin logro no podría otorgarse.
-    await db.$transaction(async (tx) => {
-      const achievement = await tx.achievement.create({
-        data: {
-          name: `Mentor ${label}`,
-          description: `Fuiste designado Mentor Yachay Tech en el periodo ${label}.`,
-          // Tiers en minúsculas, como los lee achievement-card.tsx.
-          tier: "unique",
-          // Ícono monocromo (negro sobre transparente) como el resto de
-          // public/achievements; `true` = negro en modo claro, blanco en oscuro.
-          imageUrl: "mentor.png",
-          isInverted: true,
-        },
-      });
-      await tx.academicPeriod.create({
-        data: { year, term, ...range, achievementId: achievement.id },
-      });
-    });
-  } catch (error) {
-    console.error("Failed to create academic period:", error);
-    return { error: "Hubo un error en el sistema. Contacta con los administradores por favor" };
-  }
-
-  revalidatePath("/mentors");
-  return { success: `Periodo ${label} creado` };
-};
-
-export const deleteAcademicPeriod = async (periodId: number) => {
-  const admin = await authorize();
-  if (!admin) {
-    return { error: "Usuario NO AUTORIZADO" };
-  }
-
-  try {
-    const period = await db.academicPeriod.findUnique({
-      where: { id: periodId },
-      include: { _count: { select: { mentors: true } } },
-    });
-    if (!period) {
-      return { error: "El periodo no existe" };
-    }
-    // Un periodo iniciado ya pudo otorgar su logro: borrarlo reescribiría historia.
-    if (getPeriodStatus(period) !== "future") {
-      return { error: "Solo se pueden eliminar periodos que aún no empiezan" };
-    }
-    if (period._count.mentors > 0) {
-      return { error: "Quita primero a los mentores de este periodo" };
-    }
-
-    await db.$transaction([
-      db.academicPeriod.delete({ where: { id: periodId } }),
-      db.achievement.delete({ where: { id: period.achievementId } }),
-    ]);
-  } catch (error) {
-    console.error("Failed to delete academic period:", error);
-    return { error: "Hubo un error en el sistema. Contacta con los administradores por favor" };
-  }
-
-  revalidatePath("/mentors");
-  return { success: "Periodo eliminado" };
-};
 
 export const addMentors = async (data: z.infer<typeof MentorEmailsSchema>) => {
   const admin = await authorize();
@@ -150,6 +48,9 @@ export const addMentors = async (data: z.infer<typeof MentorEmailsSchema>) => {
     const period = await db.academicPeriod.findUnique({ where: { id: periodId } });
     if (!period) {
       return { error: "El periodo no existe" };
+    }
+    if (!isRegularTerm(period.term)) {
+      return { error: "Los mentores solo se designan en semestres normales, no en intensivos" };
     }
     const now = new Date();
     if (isPeriodClosed(period, now)) {

@@ -1,7 +1,8 @@
 import { APP_TIME_ZONE } from "@/lib/app-time";
 
 /**
- * Periodos académicos: dos por año ("2026-I", "2026-II").
+ * Periodos académicos: dos semestres por año ("2026-I", "2026-II") y un
+ * intensivo ("2026 Intensivo"). Solo los semestres tienen mentores y logro.
  *
  * En la BD cada periodo es un rango UTC semiabierto [startsAt, endsAt): ambos
  * extremos son la medianoche de Ecuador, y `endsAt` es la medianoche del día
@@ -19,8 +20,24 @@ const APP_UTC_OFFSET_HOURS = 5;
 export type PeriodStatus = "past" | "current" | "future";
 export type PeriodRange = { startsAt: Date; endsAt: Date };
 
+/** Valores de `AcademicPeriod.term`. */
+export const TERM = { FIRST: 1, SECOND: 2, INTENSIVE: 3 } as const;
+/** Semestres normales: los únicos con lista de mentores y logro. */
+export const REGULAR_TERMS: number[] = [TERM.FIRST, TERM.SECOND];
+
+export function isRegularTerm(term: number): boolean {
+  return REGULAR_TERMS.includes(term);
+}
+
 export function periodLabel({ year, term }: { year: number; term: number }): string {
-  return `${year}-${term === 1 ? "I" : "II"}`;
+  if (term === TERM.INTENSIVE) return `${year} Intensivo`;
+  return `${year}-${term === TERM.FIRST ? "I" : "II"}`;
+}
+
+/** "2026-03-02" → "02/03/2026", el mismo formato que el formulario de solicitudes. */
+export function formatPeriodDay(day: string): string {
+  const [year, month, date] = day.split("-");
+  return `${date}/${month}/${year}`;
 }
 
 /** "2026-03-02" → instante UTC de la medianoche de ese día en Ecuador. */
@@ -64,9 +81,12 @@ export function isPeriodClosed(period: PeriodRange, now: Date = new Date()): boo
   return getPeriodStatus(period, now) === "past";
 }
 
-/** `where` de Prisma para "el periodo vigente en `now`". */
-export function currentPeriodWhere(now: Date = new Date()) {
-  return { startsAt: { lte: now }, endsAt: { gt: now } };
+/**
+ * `where` de Prisma para los semestres que ya empezaron; ordenado por
+ * `startsAt desc`, el primero es el que define a los mentores activos.
+ */
+export function startedRegularPeriodWhere(now: Date = new Date()) {
+  return { term: { in: REGULAR_TERMS }, startsAt: { lte: now } };
 }
 
 /** Dos rangos semiabiertos se solapan si cada uno empieza antes de que el otro termine. */

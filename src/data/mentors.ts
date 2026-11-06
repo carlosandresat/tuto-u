@@ -1,21 +1,9 @@
 import { db } from "@/lib/db";
 import { requireMentorAdmin } from "@/lib/admin";
-import {
-  getPeriodStatus,
-  periodLabel,
-  periodLastDay,
-  utcToEcuadorDay,
-  type PeriodStatus,
-} from "@/lib/academic-period";
+import { REGULAR_TERMS } from "@/lib/academic-period";
+import { toPeriodRow, type AcademicPeriodRow } from "@/data/academic-periods";
 
-export type AcademicPeriodRow = {
-  id: number;
-  label: string;
-  startsOn: string;
-  endsOn: string;
-  status: PeriodStatus;
-  mentorCount: number;
-};
+export type { AcademicPeriodRow };
 
 export type MentorAssignmentRow = {
   id: number;
@@ -25,24 +13,18 @@ export type MentorAssignmentRow = {
   username: string | null;
 };
 
-export async function getAcademicPeriods(): Promise<AcademicPeriodRow[]> {
+/** Semestres en los que se gestionan mentores; los intensivos no se muestran. */
+export async function getMentorPeriods(): Promise<AcademicPeriodRow[]> {
   await requireMentorAdmin();
 
   try {
     const periods = await db.academicPeriod.findMany({
+      where: { term: { in: REGULAR_TERMS } },
       orderBy: { startsAt: "desc" },
       include: { _count: { select: { mentors: true } } },
     });
     const now = new Date();
-
-    return periods.map((period) => ({
-      id: period.id,
-      label: periodLabel(period),
-      startsOn: utcToEcuadorDay(period.startsAt),
-      endsOn: periodLastDay(period.endsAt),
-      status: getPeriodStatus(period, now),
-      mentorCount: period._count.mentors,
-    }));
+    return periods.map((period) => toPeriodRow(period, now));
   } catch (error) {
     console.error("Failed to fetch academic periods:", error);
     throw new Error("Unable to fetch academic periods.");

@@ -251,9 +251,10 @@ export const AcademicPeriodSchema = z
       .int("Ingresa un año válido")
       .min(2024, "Ingresa un año válido")
       .max(2100, "Ingresa un año válido"),
-    term: z.enum(["1", "2"], {
-      required_error: "Escoge el periodo (I o II)",
-      invalid_type_error: "Escoge el periodo (I o II)",
+    // "3" = intensivo (ver TERM en src/lib/academic-period.ts).
+    term: z.enum(["1", "2", "3"], {
+      required_error: "Escoge el tipo de periodo",
+      invalid_type_error: "Escoge el tipo de periodo",
     }),
     startsOn: CalendarDaySchema("Escoge la fecha de inicio"),
     endsOn: CalendarDaySchema("Escoge la fecha de fin"),

@@ -1,14 +1,15 @@
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import { db } from "@/lib/db";
 import { auth } from "@/auth";
-import { requireMentorAdmin } from "@/lib/admin";
+import { requireAdmin, requireMentorAdmin } from "@/lib/admin";
 import {
   getActiveMentorIds,
   parseMentorEmails,
   resolveSessionPrice,
   syncMentorAchievements,
 } from "@/lib/mentors";
-import { addMentors, createAcademicPeriod, removeMentor } from "@/actions/mentors";
+import { addMentors, removeMentor } from "@/actions/mentors";
+import { createAcademicPeriod } from "@/actions/academic-periods";
 import { requestIndividualSession } from "@/actions/session-request";
 import { periodRangeFromDays } from "@/lib/academic-period";
 
@@ -24,7 +25,7 @@ vi.mock("@/lib/db", () => {
         createMany: vi.fn(),
         delete: vi.fn(),
       },
-      academicPeriod: { findMany: vi.fn(), findUnique: vi.fn() },
+      academicPeriod: { findMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
       userAchievement: { findMany: vi.fn(), createMany: vi.fn() },
       individualSession: { create: vi.fn() },
       $transaction: vi.fn(),
@@ -38,7 +39,7 @@ vi.mock("@/auth", () => ({ auth: vi.fn() }));
 // acciones solo interesa qué pasa con y sin permiso.
 vi.mock("@/lib/admin", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/admin")>();
-  return { ...original, requireMentorAdmin: vi.fn() };
+  return { ...original, requireAdmin: vi.fn(), requireMentorAdmin: vi.fn() };
 });
 
 vi.mock("@/lib/mail", () => ({ newSessionTutorNotificationEmail: vi.fn() }));
@@ -46,8 +47,9 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 
 const NOW = new Date("2026-10-24T15:00:00.000Z");
-const CURRENT = { id: 1, ...periodRangeFromDays("2026-09-01", "2027-01-31"), achievementId: 50 };
-const PAST = { id: 2, ...periodRangeFromDays("2026-03-02", "2026-07-31"), achievementId: 40 };
+const CURRENT = { id: 1, term: 2, ...periodRangeFromDays("2026-09-01", "2027-01-31"), achievementId: 50 };
+const PAST = { id: 2, term: 1, ...periodRangeFromDays("2026-03-02", "2026-07-31"), achievementId: 40 };
+const INTENSIVE = { id: 3, term: 3, ...periodRangeFromDays("2027-02-01", "2027-02-28"), achievementId: null };
 
 describe("programa de mentores", () => {
   beforeEach(() => {
@@ -56,6 +58,9 @@ describe("programa de mentores", () => {
     vi.setSystemTime(NOW);
     vi.mocked(auth).mockResolvedValue({ user: { id: "admin1" } } as any);
     vi.mocked(requireMentorAdmin).mockResolvedValue({ userId: "admin1" });
+    vi.mocked(requireAdmin).mockResolvedValue({ userId: "admin1", email: "admin@yachaytech.edu.ec" });
+    // Por defecto el semestre activo para mentores es CURRENT.
+    vi.mocked(db.academicPeriod.findFirst).mockResolvedValue({ id: 1 } as any);
   });
 
   describe("parseMentorEmails", () => {
@@ -84,10 +89,29 @@ describe("programa de mentores", () => {
       expect(db.mentorAssignment.findMany).toHaveBeenCalledWith({
         where: {
           email: { in: ["ana.perez@yachaytech.edu.ec", "otro@yachaytech.edu.ec"] },
-          period: { startsAt: { lte: NOW }, endsAt: { gt: NOW } },
+          periodId: 1,
         },
         select: { email: true },
       });
+    });
+
+    it("debería usar el último semestre iniciado, aunque haya terminado (intensivo o receso)", async () => {
+      vi.mocked(db.user.findMany).mockResolvedValue([] as any);
+
+      await getActiveMentorIds(["u1"]);
+
+      expect(db.academicPeriod.findFirst).toHaveBeenCalledWith({
+        where: { term: { in: [1, 2] }, startsAt: { lte: NOW } },
+        orderBy: { startsAt: "desc" },
+        select: { id: true },
+      });
+    });
+
+    it("no debería haber mentores activos si ningún semestre ha empezado", async () => {
+      vi.mocked(db.academicPeriod.findFirst).mockResolvedValue(null);
+
+      expect(await getActiveMentorIds(["u1"])).toEqual(new Set());
+      expect(db.mentorAssignment.findMany).not.toHaveBeenCalled();
     });
 
     it("no debería consultar la base con una lista vacía", async () => {
@@ -218,6 +242,17 @@ describe("programa de mentores", () => {
       expect(db.mentorAssignment.createMany).not.toHaveBeenCalled();
     });
 
+    it("debería rechazar agregar mentores a un periodo intensivo", async () => {
+      vi.mocked(db.academicPeriod.findUnique).mockResolvedValue(INTENSIVE as any);
+
+      const result = await addMentors({ periodId: 3, emails: "a@yachaytech.edu.ec" });
+
+      expect(result).toEqual({
+        error: "Los mentores solo se designan en semestres normales, no en intensivos",
+      });
+      expect(db.mentorAssignment.createMany).not.toHaveBeenCalled();
+    });
+
     it("debería rechazar correos fuera de @yachaytech.edu.ec", async () => {
       const result = await addMentors({
         periodId: 1,
@@ -274,6 +309,44 @@ describe("programa de mentores", () => {
   });
 
   describe("createAcademicPeriod", () => {
+    it("debería rechazar a quien no es admin general (incluido el admin de mentores)", async () => {
+      vi.mocked(requireAdmin).mockRejectedValue(new Error("Unauthorized"));
+
+      const result = await createAcademicPeriod({
+        year: 2027,
+        term: "1",
+        startsOn: "2027-03-01",
+        endsOn: "2027-07-31",
+      });
+
+      expect(result).toEqual({ error: "Usuario NO AUTORIZADO" });
+      expect(db.academicPeriod.findMany).not.toHaveBeenCalled();
+    });
+
+    it("debería crear un intensivo sin logro", async () => {
+      vi.mocked(db.academicPeriod.findMany).mockResolvedValue([
+        { year: 2026, ...CURRENT },
+      ] as any);
+
+      const result = await createAcademicPeriod({
+        year: 2027,
+        term: "3",
+        startsOn: "2027-02-01",
+        endsOn: "2027-02-28",
+      });
+
+      expect(result).toEqual({ success: "Periodo 2027 Intensivo creado" });
+      expect(db.$transaction).not.toHaveBeenCalled();
+      expect(db.academicPeriod.create).toHaveBeenCalledWith({
+        data: {
+          year: 2027,
+          term: 3,
+          startsAt: new Date("2027-02-01T05:00:00.000Z"),
+          endsAt: new Date("2027-03-01T05:00:00.000Z"),
+        },
+      });
+    });
+
     it("debería rechazar un periodo que ya terminó", async () => {
       const result = await createAcademicPeriod({
         year: 2026,
@@ -288,7 +361,7 @@ describe("programa de mentores", () => {
 
     it("debería rechazar un periodo duplicado", async () => {
       vi.mocked(db.academicPeriod.findMany).mockResolvedValue([
-        { year: 2026, term: 2, ...CURRENT },
+        { year: 2026, ...CURRENT },
       ] as any);
 
       const result = await createAcademicPeriod({
@@ -303,7 +376,7 @@ describe("programa de mentores", () => {
 
     it("debería rechazar periodos solapados", async () => {
       vi.mocked(db.academicPeriod.findMany).mockResolvedValue([
-        { year: 2026, term: 2, ...CURRENT },
+        { year: 2026, ...CURRENT },
       ] as any);
 
       const result = await createAcademicPeriod({
@@ -319,7 +392,7 @@ describe("programa de mentores", () => {
 
     it("debería crear el periodo junto con su logro", async () => {
       vi.mocked(db.academicPeriod.findMany).mockResolvedValue([
-        { year: 2026, term: 2, ...CURRENT },
+        { year: 2026, ...CURRENT },
       ] as any);
       const tx = {
         achievement: { create: vi.fn().mockResolvedValue({ id: 77 }) },

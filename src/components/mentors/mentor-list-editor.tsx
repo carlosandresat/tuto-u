@@ -6,7 +6,7 @@ import { useState, useTransition } from "react";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { MentorEmailsSchema } from "@/schemas";
-import { addMentors, deleteAcademicPeriod, removeMentor } from "@/actions/mentors";
+import { addMentors, removeMentor } from "@/actions/mentors";
 import type { AcademicPeriodRow, MentorAssignmentRow } from "@/data/mentors";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -137,17 +137,6 @@ export function MentorListEditor({
 
       <FormError message={error} />
       <FormSuccess message={success} />
-
-      {period.status === "future" && mentors.length === 0 && (
-        <Button
-          variant="destructive"
-          size="sm"
-          disabled={isPending}
-          onClick={() => run(() => deleteAcademicPeriod(period.id))}
-        >
-          Eliminar periodo {period.label}
-        </Button>
-      )}
     </div>
   );
 }

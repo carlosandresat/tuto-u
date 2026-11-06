@@ -14,6 +14,7 @@ describe("lib/academic-period", () => {
   it("debería etiquetar los periodos con números romanos", () => {
     expect(periodLabel({ year: 2026, term: 1 })).toBe("2026-I");
     expect(periodLabel({ year: 2026, term: 2 })).toBe("2026-II");
+    expect(periodLabel({ year: 2026, term: 3 })).toBe("2026 Intensivo");
   });
 
   it("debería convertir un día de Ecuador a la medianoche de Ecuador en UTC", () => {

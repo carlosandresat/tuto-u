@@ -53,8 +53,8 @@ export function MentorAdminRoles({ admins }: { admins: MentorAdminRow[] }) {
       <CardHeader>
         <CardTitle>Admins de mentores</CardTitle>
         <CardDescription>
-          Pueden crear periodos académicos y gestionar la lista de mentores en
-          /mentors. No tienen acceso a este panel.
+          Gestionan la lista de mentores de cada semestre en /mentors. Los
+          periodos se crean en la pestaña Periodos. No tienen acceso a este panel.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
