@@ -3,11 +3,17 @@
 import * as React from "react"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { DayPicker } from "react-day-picker"
+import { format } from "date-fns"
+import { es } from "date-fns/locale"
 
 import { cn } from "@/lib/utils"
 import { buttonVariants } from "@/components/ui/button"
 
 export type CalendarProps = React.ComponentProps<typeof DayPicker>
+
+// Toda la UI está en español. `es` empieza la semana en lunes; se mantiene el
+// domingo como primer día para no cambiar el diseño que ya tenían los formularios.
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 function Calendar({
   className,
@@ -17,6 +23,16 @@ function Calendar({
 }: CalendarProps) {
   return (
     <DayPicker
+      locale={es}
+      weekStartsOn={0}
+      formatters={{
+        // "noviembre 2026" → "Noviembre 2026"
+        formatCaption: (month) => capitalize(format(month, "LLLL yyyy", { locale: es })),
+      }}
+      labels={{
+        labelPrevious: () => "Mes anterior",
+        labelNext: () => "Mes siguiente",
+      }}
       showOutsideDays={showOutsideDays}
       className={cn("p-3", className)}
       classNames={{
