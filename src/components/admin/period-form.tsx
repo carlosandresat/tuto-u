@@ -51,11 +51,14 @@ function DayPickerField({
   onChange,
   disabled,
   isDayDisabled,
+  fallbackMonth,
 }: {
   value: string;
   onChange: (day: string) => void;
   disabled: boolean;
   isDayDisabled?: (date: Date) => boolean;
+  // Mes que se muestra al abrir si aún no hay fecha escogida.
+  fallbackMonth?: Date;
 }) {
   const [open, setOpen] = useState(false);
   const selected = fromCalendarDay(value);
@@ -78,7 +81,7 @@ function DayPickerField({
         <Calendar
           mode="single"
           selected={selected}
-          defaultMonth={selected}
+          defaultMonth={selected ?? fallbackMonth}
           onSelect={(date) => {
             onChange(date ? toCalendarDay(date) : "");
             setOpen(false);
@@ -188,6 +191,7 @@ export function PeriodForm() {
                   value={field.value}
                   onChange={field.onChange}
                   disabled={isPending}
+                  fallbackMonth={fromCalendarDay(startsOn)}
                   // Ni antes de hoy (un periodo terminado no se puede crear) ni
                   // antes del primer día.
                   isDayDisabled={(date) => {
