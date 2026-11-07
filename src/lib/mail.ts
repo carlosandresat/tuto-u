@@ -14,12 +14,20 @@ const isDev = process.env.NODE_ENV === "development";
 const enableEmailInDev = process.env.ENABLE_EMAIL_IN_DEV === "true";
 const shouldBypassEmail = isDev && !enableEmailInDev;
 
+/**
+ * Resultado de un envío. Resend 3.5 no lanza ante errores de red o de API:
+ * los devuelve en `{ error }`. `sendEmail` normaliza ese caso, y también
+ * cualquier excepción (p. ej. al renderizar la plantilla), a `{ ok: false }`.
+ * Nunca lanza: quien llama decide si un correo fallido cambia su respuesta.
+ */
+export type EmailResult = { ok: true } | { ok: false; error: string };
+
 const sendEmail = async (payload: {
   to: string;
   subject: string;
   react: React.ReactElement;
   devLogContext?: Record<string, any>;
-}) => {
+}): Promise<EmailResult> => {
   if (shouldBypassEmail) {
     console.log("\n==================================================");
     console.log(`📧 [DEV MODE] Email Notification Bypassed`);
@@ -32,15 +40,35 @@ const sendEmail = async (payload: {
       }
     }
     console.log("==================================================\n");
-    return { data: null, error: null };
+    return { ok: true };
   }
 
-  return await resend.emails.send({
-    from: "Notificaciones Tuto-U <notifications@tutou.app>",
-    to: payload.to,
-    subject: payload.subject,
-    react: payload.react,
-  });
+  try {
+    const { error } = await resend.emails.send({
+      from: "Notificaciones Tuto-U <notifications@tutou.app>",
+      to: payload.to,
+      subject: payload.subject,
+      react: payload.react,
+    });
+
+    if (error) {
+      console.error("[mail] Resend devolvió un error", {
+        subject: payload.subject,
+        error,
+        context: payload.devLogContext,
+      });
+      return { ok: false, error: error.message ?? String(error) };
+    }
+
+    return { ok: true };
+  } catch (err) {
+    console.error("[mail] Falló el envío del correo", {
+      subject: payload.subject,
+      error: err,
+      context: payload.devLogContext,
+    });
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
 };
 
 export const newSessionTutorNotificationEmail = async (email: string, firstname: string | null, topic: string, dateString:string) => {
@@ -61,7 +89,7 @@ export const newSessionTutorNotificationEmail = async (email: string, firstname:
     timeZoneName: 'long',
   }); 
   
-  await sendEmail({
+  return sendEmail({
     to: email,
     subject: `Tutoría solicitada (${capitalizeFirstLetter(formattedDate)})`,
     react: SessionRequestEmail({tutorName: firstname, sessionDate: capitalizeFirstLetter(formattedDate), sessionTime: formattedTime, topic}),
@@ -91,7 +119,7 @@ export const sessionResponseNotificationEmail = async (email: string, tutorName:
     timeZoneName: 'long',
   }); 
   
-  await sendEmail({
+  return sendEmail({
     to: email,
     subject: `Tutoría ${response === "accepted" ? "aceptada" : "rechazada"}`,
     react: SessionResponseEmail({tutorName, studentName, sessionDate: capitalizeFirstLetter(formattedDate), sessionTime: formattedTime, topic, response}),
@@ -123,7 +151,7 @@ export const sessionCancelNotificationEmail = async (email: string, userName: st
     timeZoneName: 'long',
   }); 
   
-  await sendEmail({
+  return sendEmail({
     to: email,
     subject: `Tutoría cancelada`,
     react: SessionCancelEmail({ userName, sessionDate: capitalizeFirstLetter(formattedDate), sessionTime: formattedTime}),
@@ -143,7 +171,7 @@ export const sendPasswordResetEmail = async (
 ) => {
   const resetLink = `${domain}/auth/new-password?token=${token}`;
 
-  await sendEmail({
+  return sendEmail({
     to: email,
     subject: "Restablece tu contraseña",
     react: PasswordResetEmail({ resetLink, userName }),
@@ -159,7 +187,7 @@ export const sendVerificationCodeEmail = async (
   code: string,
   userName: string
 ) => {
-  await sendEmail({
+  return sendEmail({
     to: email,
     subject: "Verifica tu correo de Tuto-U",
     react: VerificationCodeEmail({ code, userName }),
