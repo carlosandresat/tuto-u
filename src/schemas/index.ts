@@ -1,5 +1,17 @@
 import * as z from "zod";
 import { format } from "date-fns";
+import { appDateTimeToUtc } from "@/lib/app-time";
+
+const MIN_ADVANCE_MS = 8 * 60 * 60 * 1000;
+
+/**
+ * `date` es el día pulsado en el calendario y `time` ("HH:MM") es hora de
+ * Ecuador: la interfaz siempre pide la hora en ese huso (ver app-time.ts).
+ */
+const hasMinimumAdvance = (date: Date, time: string) => {
+  const [hours, minutes] = time.split(":").map(Number);
+  return appDateTimeToUtc(date, hours, minutes).getTime() >= Date.now() + MIN_ADVANCE_MS;
+};
 
 export const LoginSchema = z.object({
   email: z
@@ -99,16 +111,7 @@ export const IndividualSessionRequestSchema = z
     isOnline: z.boolean(),
   })
   .refine(
-    (schema) => {
-      const now = new Date();
-      const minAdvanceTime = now.getTime() + 8 * 60 * 60 * 1000; // 8 hours in ms
-      
-      const sessionDateTime = new Date(schema.date);
-      const [hours, minutes] = schema.time.split(":").map(Number);
-      sessionDateTime.setHours(hours, minutes, 0, 0);
-
-      return sessionDateTime.getTime() >= minAdvanceTime;
-    },
+    (schema) => hasMinimumAdvance(schema.date, schema.time),
     {
       message: "Debes solicitar la tutoría con 8 horas de anticipación",
       path: ["time"],
@@ -165,8 +168,35 @@ export const UserBasicsSchema = z.object({
 });
 
 export const SessionReportSchema = z.object({
-  description: z.string().max(120, "La descripción no debe contener más de 120 caracteres")
+  description: z
+    .string()
+    .trim()
+    .min(1, "Describe qué ocurrió en la sesión")
+    .max(120, "La descripción no debe contener más de 120 caracteres")
 })
+
+/** Id de `IndividualSession` recibido por una acción de servidor. */
+export const SessionIdSchema = z.number().int().positive();
+
+/** Versión de servidor de `RateSessionSchema`: incluye la sesión. */
+export const RateSessionActionSchema = RateSessionSchema.extend({
+  sessionId: SessionIdSchema,
+});
+
+/** Disponibilidad semanal tal como se guarda: bloques UTC sin repetir. */
+export const TutorAvailabilityEntriesSchema = z
+  .array(
+    z.object({
+      dayOfWeek: z.number().int().min(0).max(6),
+      timeSlot: z.number().int().min(0).max(23),
+    })
+  )
+  .max(7 * 24)
+  .refine(
+    (entries) =>
+      new Set(entries.map((e) => e.dayOfWeek * 24 + e.timeSlot)).size === entries.length,
+    { message: "Hay horarios repetidos" }
+  );
 
 export const ProfileSessionRequestSchema = z
   .object({
@@ -191,21 +221,12 @@ export const ProfileSessionRequestSchema = z
         required_error: "Tienes que ingresar un tema.",
       })
       .min(5, "Mínimo 5 caracteres")
-      .max(200, "Máximo 200 caracteres"),
+      .max(100, "Máximo 100 caracteres"),
     place: z.string().optional(),
     isOnline: z.boolean(),
   })
   .refine(
-    (schema) => {
-      const now = new Date();
-      const minAdvanceTime = now.getTime() + 8 * 60 * 60 * 1000; // 8 hours in ms
-      
-      const sessionDateTime = new Date(schema.date);
-      const [hours, minutes] = schema.time.split(":").map(Number);
-      sessionDateTime.setHours(hours, minutes, 0, 0);
-
-      return sessionDateTime.getTime() >= minAdvanceTime;
-    },
+    (schema) => hasMinimumAdvance(schema.date, schema.time),
     {
       message: "Debes solicitar la tutoría con 8 horas de anticipación",
       path: ["time"],
