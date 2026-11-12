@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { cancelSession } from "@/actions/sessions-data";
+import { toast } from "@/components/ui/use-toast";
 
 export function CancelDialog({
   sessionId,
@@ -37,8 +38,16 @@ export function CancelDialog({
             <Button
               variant="destructive"
               onClick={async () => {
+                const res = await cancelSession(sessionId);
+                if ("error" in res) {
+                  toast({
+                    variant: "destructive",
+                    title: "La sesión no se canceló",
+                    description: res.error,
+                  });
+                  return;
+                }
                 setState("canceled");
-                await cancelSession(sessionId);
                 window.location.reload();
               }}
             >

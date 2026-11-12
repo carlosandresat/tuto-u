@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { rejectSession } from "@/actions/sessions-data";
+import { toast } from "@/components/ui/use-toast";
 
 export function RejectDialog({
   sessionId,
@@ -35,8 +36,16 @@ export function RejectDialog({
             <Button
               variant="destructive"
               onClick={async () => {
+                const res = await rejectSession(sessionId);
+                if ("error" in res) {
+                  toast({
+                    variant: "destructive",
+                    title: "La sesión no se rechazó",
+                    description: res.error,
+                  });
+                  return;
+                }
                 setState("rejected");
-                await rejectSession(sessionId);
                 window.location.reload();
               }}
             >

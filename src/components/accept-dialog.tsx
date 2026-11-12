@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { acceptSession } from "@/actions/sessions-data";
+import { toast } from "@/components/ui/use-toast";
 
 export function AcceptDialog({
   sessionId,
@@ -34,8 +35,16 @@ export function AcceptDialog({
           <DialogClose asChild>
             <Button
               onClick={async () => {
+                const res = await acceptSession(sessionId);
+                if ("error" in res) {
+                  toast({
+                    variant: "destructive",
+                    title: "La sesión no se aceptó",
+                    description: res.error,
+                  });
+                  return;
+                }
                 setState("accepted");
-                await acceptSession(sessionId);
                 window.location.reload();
               }}
             >

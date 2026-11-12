@@ -1,0 +1,306 @@
+import { vi, describe, it, expect, beforeEach } from "vitest";
+import { db } from "@/lib/db";
+import { auth } from "@/auth";
+import {
+  sessionCancelNotificationEmail,
+  sessionResponseNotificationEmail,
+} from "@/lib/mail";
+import {
+  acceptSession,
+  cancelSession,
+  rejectSession,
+} from "@/actions/sessions-data";
+
+vi.mock("@/lib/db", () => ({
+  db: {
+    individualSession: {
+      findUnique: vi.fn(),
+      updateMany: vi.fn(),
+    },
+    sessionReport: {
+      findFirst: vi.fn(),
+      create: vi.fn(),
+    },
+    userAchievement: {
+      findFirst: vi.fn(),
+      create: vi.fn(),
+    },
+    $transaction: vi.fn(),
+  },
+}));
+
+vi.mock("@/auth", () => ({ auth: vi.fn() }));
+
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+
+vi.mock("@/lib/mail", () => ({
+  sessionCancelNotificationEmail: vi.fn(),
+  sessionResponseNotificationEmail: vi.fn(),
+}));
+
+const STUDENT = "student-1";
+const TUTOR = "tutor-1";
+const STRANGER = "stranger-1";
+
+const HOUR = 60 * 60 * 1000;
+
+const buildSession = (overrides: Record<string, unknown> = {}) => ({
+  id: 7,
+  studentId: STUDENT,
+  tutorId: TUTOR,
+  topic: "Integrales",
+  status: "requested",
+  sessionDateTime: new Date(Date.now() + 24 * HOUR),
+  tutor: { firstname: "Tito", lastname: "Tutor", email: "tito@yachaytech.edu.ec" },
+  student: { firstname: "Ana", lastname: "Alumna", email: "ana@yachaytech.edu.ec" },
+  ...overrides,
+});
+
+const signInAs = (id: string) =>
+  vi.mocked(auth).mockResolvedValue({ user: { id } } as any);
+
+/**
+ * Simula Postgres: `updateMany` solo cuenta la fila si cumple el `where`.
+ * Así las pruebas verifican la condición real que se manda a la base, no
+ * solo que se haya llamado.
+ */
+const mockUpdateManyAgainst = (row: ReturnType<typeof buildSession>) => {
+  vi.mocked(db.individualSession.updateMany).mockImplementation((async (args: any) => {
+    const where = args.where;
+    const matches =
+      where.id === row.id &&
+      (where.studentId === undefined || where.studentId === row.studentId) &&
+      (where.tutorId === undefined || where.tutorId === row.tutorId) &&
+      (typeof where.status === "string"
+        ? where.status === row.status
+        : where.status.in.includes(row.status)) &&
+      (where.sessionDateTime?.gt === undefined ||
+        row.sessionDateTime > where.sessionDateTime.gt) &&
+      (where.sessionDateTime?.lt === undefined ||
+        row.sessionDateTime < where.sessionDateTime.lt);
+    return { count: matches ? 1 : 0 };
+  }) as any);
+};
+
+describe("Acciones de ciclo de vida de la sesión", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(sessionCancelNotificationEmail).mockResolvedValue({ ok: true });
+    vi.mocked(sessionResponseNotificationEmail).mockResolvedValue({ ok: true });
+  });
+
+  describe("acceptSession", () => {
+    it("debería aceptar una solicitud futura del propio tutor", async () => {
+      signInAs(TUTOR);
+      const row = buildSession();
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      mockUpdateManyAgainst(row);
+
+      const result = await acceptSession(7);
+
+      expect(result).toEqual({ success: "La sesión fue aceptada." });
+      expect(db.individualSession.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { status: "accepted" } })
+      );
+      expect(sessionResponseNotificationEmail).toHaveBeenCalledOnce();
+    });
+
+    it("no debería aceptar una sesión cancelada", async () => {
+      signInAs(TUTOR);
+      const row = buildSession({ status: "canceled" });
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      mockUpdateManyAgainst(row);
+
+      const result = await acceptSession(7);
+
+      expect(result).toEqual({
+        error: "La sesión ya no está disponible para esta acción.",
+      });
+      expect(sessionResponseNotificationEmail).not.toHaveBeenCalled();
+    });
+
+    it("no debería aceptar una solicitud vencida o a menos de una hora", async () => {
+      signInAs(TUTOR);
+      const row = buildSession({ sessionDateTime: new Date(Date.now() + 30 * 60 * 1000) });
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      mockUpdateManyAgainst(row);
+
+      const result = await acceptSession(7);
+
+      expect(result).toHaveProperty("error");
+      expect(sessionResponseNotificationEmail).not.toHaveBeenCalled();
+    });
+
+    it("no debería dejar que el estudiante acepte su propia solicitud", async () => {
+      signInAs(STUDENT);
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(buildSession() as any);
+
+      const result = await acceptSession(7);
+
+      expect(result).toEqual({ error: "No tienes permiso de aceptar esta sesión." });
+      expect(db.individualSession.updateMany).not.toHaveBeenCalled();
+    });
+
+    it("debería responder con éxito aunque falle el correo", async () => {
+      signInAs(TUTOR);
+      const row = buildSession();
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      mockUpdateManyAgainst(row);
+      vi.mocked(sessionResponseNotificationEmail).mockResolvedValue({
+        ok: false,
+        error: "Límite de envío",
+      });
+
+      const result = await acceptSession(7);
+
+      expect(result).toEqual({ success: "La sesión fue aceptada." });
+      expect(console.error).toHaveBeenCalled();
+    });
+  });
+
+  describe("rejectSession", () => {
+    it("debería rechazar una solicitud futura del propio tutor", async () => {
+      signInAs(TUTOR);
+      const row = buildSession();
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      mockUpdateManyAgainst(row);
+
+      const result = await rejectSession(7);
+
+      expect(result).toEqual({ success: "La sesión fue rechazada." });
+      expect(db.individualSession.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { status: "rejected" } })
+      );
+    });
+
+    it("no debería rechazar una sesión ya aceptada", async () => {
+      signInAs(TUTOR);
+      const row = buildSession({ status: "accepted" });
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      mockUpdateManyAgainst(row);
+
+      const result = await rejectSession(7);
+
+      expect(result).toHaveProperty("error");
+    });
+
+    it("no debería dejar que un tercero rechace la sesión", async () => {
+      signInAs(STRANGER);
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(buildSession() as any);
+
+      const result = await rejectSession(7);
+
+      expect(result).toHaveProperty("error");
+      expect(db.individualSession.updateMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("cancelSession", () => {
+    it("debería dejar que el estudiante cancele una solicitud pendiente", async () => {
+      signInAs(STUDENT);
+      const row = buildSession();
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      mockUpdateManyAgainst(row);
+
+      const result = await cancelSession(7);
+
+      expect(result).toEqual({ success: "La sesión fue cancelada." });
+      expect(sessionCancelNotificationEmail).toHaveBeenCalledWith(
+        "tito@yachaytech.edu.ec",
+        "Tito Tutor",
+        expect.any(Date)
+      );
+    });
+
+    it("debería dejar que el tutor cancele una sesión aceptada futura", async () => {
+      signInAs(TUTOR);
+      const row = buildSession({ status: "accepted" });
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      mockUpdateManyAgainst(row);
+
+      const result = await cancelSession(7);
+
+      expect(result).toEqual({ success: "La sesión fue cancelada." });
+    });
+
+    it("no debería dejar que el tutor cancele una solicitud sin responder", async () => {
+      signInAs(TUTOR);
+      const row = buildSession({ status: "requested" });
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      mockUpdateManyAgainst(row);
+
+      const result = await cancelSession(7);
+
+      expect(result).toHaveProperty("error");
+    });
+
+    it("no debería cancelar una sesión rechazada", async () => {
+      signInAs(STUDENT);
+      const row = buildSession({ status: "rejected" });
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      mockUpdateManyAgainst(row);
+
+      const result = await cancelSession(7);
+
+      expect(result).toEqual({
+        error: "La sesión ya no está disponible para esta acción.",
+      });
+      expect(sessionCancelNotificationEmail).not.toHaveBeenCalled();
+    });
+
+    it("no debería cancelar una sesión que ya ocurrió", async () => {
+      signInAs(STUDENT);
+      const row = buildSession({
+        status: "accepted",
+        sessionDateTime: new Date(Date.now() - HOUR),
+      });
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      mockUpdateManyAgainst(row);
+
+      const result = await cancelSession(7);
+
+      expect(result).toHaveProperty("error");
+    });
+
+    it("no debería dejar que un tercero cancele la sesión", async () => {
+      signInAs(STRANGER);
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(buildSession() as any);
+
+      const result = await cancelSession(7);
+
+      expect(result).toEqual({ error: "No tienes permiso de cancelar esta sesión." });
+      expect(db.individualSession.updateMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("validación y sesión", () => {
+    it("debería rechazar un id inválido sin consultar la base", async () => {
+      signInAs(STUDENT);
+
+      const result = await cancelSession(-3);
+
+      expect(result).toEqual({ error: "Sesión inválida." });
+      expect(db.individualSession.findUnique).not.toHaveBeenCalled();
+    });
+
+    it("debería devolver error sin sesión iniciada", async () => {
+      vi.mocked(auth).mockResolvedValue(null as any);
+
+      const result = await acceptSession(7);
+
+      expect(result).toEqual({
+        error: "Debes iniciar sesión para realizar esta acción.",
+      });
+    });
+
+    it("debería devolver error si la sesión no existe", async () => {
+      signInAs(TUTOR);
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(null);
+
+      const result = await rejectSession(7);
+
+      expect(result).toEqual({ error: "Sesión no encontrada." });
+    });
+  });
+});

@@ -1,25 +1,54 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { addHours } from "date-fns";
 import { auth } from "@/auth";
 import {
   sessionResponseNotificationEmail,
   sessionCancelNotificationEmail,
 } from "@/lib/mail";
+import { SessionIdSchema } from "@/schemas";
 
+/**
+ * Respuesta de las acciones del ciclo de vida de una sesión. No lanzan: el
+ * diálogo muestra `error` en un toast y solo recarga con `success`.
+ */
+export type SessionActionResult = { success: string } | { error: string };
 
-export const cancelSession = async (sessionId: number): Promise<string> => {
+const UNAUTHORIZED_ERROR = "Debes iniciar sesión para realizar esta acción.";
+const INVALID_SESSION_ERROR = "Sesión inválida.";
+const NOT_FOUND_ERROR = "Sesión no encontrada.";
+const UNAVAILABLE_ERROR = "La sesión ya no está disponible para esta acción.";
+
+const ONE_HOUR_MS = 60 * 60 * 1000;
+
+/**
+ * Cancelar. El estudiante puede cancelar una solicitud (`requested`) o una
+ * sesión aceptada; el tutor, solo una aceptada. En ambos casos la sesión debe
+ * ser futura. `rejected` y `canceled` son finales (D6).
+ *
+ * La escritura es un `updateMany` condicionado al estado y a la fecha: si
+ * otra pestaña cambió la sesión entre la lectura y la escritura, no se toca
+ * ninguna fila y se devuelve un error.
+ */
+export const cancelSession = async (
+  sessionId: number
+): Promise<SessionActionResult> => {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return { error: UNAUTHORIZED_ERROR };
+  }
+  const currentUserId = session.user.id;
+
+  const parsedId = SessionIdSchema.safeParse(sessionId);
+  if (!parsedId.success) {
+    return { error: INVALID_SESSION_ERROR };
+  }
+  const id = parsedId.data;
+
   try {
-    const session = await auth();
-
-    if (!session?.user?.id) {
-      throw new Error("Usuario NO AUTORIZADO");
-    }
-    const currentUserId = session.user.id;
-
     const existingSession = await db.individualSession.findUnique({
-      where: { id: sessionId },
+      where: { id },
       include: {
         tutor: { select: { firstname: true, lastname: true, email: true } },
         student: { select: { firstname: true, lastname: true, email: true } },
@@ -27,56 +56,74 @@ export const cancelSession = async (sessionId: number): Promise<string> => {
     });
 
     if (!existingSession) {
-      throw new Error("Sesión no encontrada");
+      return { error: NOT_FOUND_ERROR };
     }
 
-    if (
-      existingSession.tutorId !== currentUserId &&
-      existingSession.studentId !== currentUserId
-    ) {
-      throw new Error("No tienes permiso de cancelar esta sesión");
+    const isStudent = existingSession.studentId === currentUserId;
+    const isTutor = existingSession.tutorId === currentUserId;
+    if (!isStudent && !isTutor) {
+      return { error: "No tienes permiso de cancelar esta sesión." };
     }
 
-    const recipient =
-      existingSession.tutorId === currentUserId
-        ? existingSession.student
-        : existingSession.tutor;
-
-    const updatedSession = await db.individualSession.update({
+    const { count } = await db.individualSession.updateMany({
       where: {
-        id: sessionId,
+        id,
+        ...(isStudent
+          ? { studentId: currentUserId, status: { in: ["requested", "accepted"] } }
+          : { tutorId: currentUserId, status: "accepted" }),
+        sessionDateTime: { gt: new Date() },
       },
-      data: {
-        status: "canceled",
-      },
+      data: { status: "canceled" },
     });
 
-    await sessionCancelNotificationEmail(
+    if (count === 0) {
+      return { error: UNAVAILABLE_ERROR };
+    }
+
+    const recipient = isStudent ? existingSession.tutor : existingSession.student;
+    const mail = await sessionCancelNotificationEmail(
       recipient.email || "",
       `${recipient.firstname} ${recipient.lastname}`,
       new Date()
     );
-
-    return `Session ${updatedSession.id} has been successfully canceled.`;
+    if (!mail.ok) {
+      console.error("[sessions] No se pudo avisar la cancelación", {
+        sessionId: id,
+        error: mail.error,
+      });
+    }
   } catch (error) {
     console.error("Failed to cancel the session:", error);
-    throw new Error(
-      "Unable to cancel the session. Please make sure the session ID is correct."
-    );
+    return { error: "No se pudo cancelar la sesión. Inténtalo de nuevo." };
   }
+
+  revalidatePath("/home");
+  return { success: "La sesión fue cancelada." };
 };
 
-export const acceptSession = async (sessionId: number): Promise<string> => {
+/**
+ * Aceptar o rechazar: solo el tutor, solo desde `requested` y con al menos
+ * una hora de anticipación (la misma regla que muestra la tarjeta).
+ */
+const respondToSession = async (
+  sessionId: number,
+  response: "accepted" | "rejected"
+): Promise<SessionActionResult> => {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return { error: UNAUTHORIZED_ERROR };
+  }
+  const currentUserId = session.user.id;
+
+  const parsedId = SessionIdSchema.safeParse(sessionId);
+  if (!parsedId.success) {
+    return { error: INVALID_SESSION_ERROR };
+  }
+  const id = parsedId.data;
+
   try {
-    const session = await auth();
-
-    if (!session?.user?.id) {
-      throw new Error("Usuario NO AUTORIZADO");
-    }
-    const currentUserId = session.user.id;
-
     const existingSession = await db.individualSession.findUnique({
-      where: { id: sessionId },
+      where: { id },
       include: {
         tutor: { select: { firstname: true } },
         student: { select: { firstname: true, lastname: true, email: true } },
@@ -84,91 +131,71 @@ export const acceptSession = async (sessionId: number): Promise<string> => {
     });
 
     if (!existingSession) {
-      throw new Error("Sesión no encontrada");
+      return { error: NOT_FOUND_ERROR };
     }
 
     if (existingSession.tutorId !== currentUserId) {
-      throw new Error("No tienes permiso de aceptar esta sesión");
+      return {
+        error:
+          response === "accepted"
+            ? "No tienes permiso de aceptar esta sesión."
+            : "No tienes permiso para rechazar esta sesión.",
+      };
     }
 
-    const updatedSession = await db.individualSession.update({
+    const { count } = await db.individualSession.updateMany({
       where: {
-        id: sessionId,
+        id,
+        tutorId: currentUserId,
+        status: "requested",
+        sessionDateTime: { gt: new Date(Date.now() + ONE_HOUR_MS) },
       },
-      data: {
-        status: "accepted",
-      },
+      data: { status: response },
     });
 
-    await sessionResponseNotificationEmail(
+    if (count === 0) {
+      return { error: UNAVAILABLE_ERROR };
+    }
+
+    const mail = await sessionResponseNotificationEmail(
       existingSession.student.email || "",
       existingSession.tutor.firstname || "",
-      updatedSession.topic,
-      updatedSession.sessionDateTime,
+      existingSession.topic,
+      existingSession.sessionDateTime,
       `${existingSession.student.firstname} ${existingSession.student.lastname}`,
-      "accepted"
+      response
     );
-
-    return `Session ${updatedSession.id} has been successfully accepted.`;
+    if (!mail.ok) {
+      console.error("[sessions] No se pudo avisar la respuesta del tutor", {
+        sessionId: id,
+        response,
+        error: mail.error,
+      });
+    }
   } catch (error) {
-    console.error("Failed to accept the session:", error);
-    throw new Error(
-      "Unable to accept the session. Please make sure the session ID is correct."
-    );
+    console.error(`Failed to set the session to ${response}:`, error);
+    return {
+      error:
+        response === "accepted"
+          ? "No se pudo aceptar la sesión. Inténtalo de nuevo."
+          : "No se pudo rechazar la sesión. Inténtalo de nuevo.",
+    };
   }
+
+  revalidatePath("/home");
+  return {
+    success:
+      response === "accepted" ? "La sesión fue aceptada." : "La sesión fue rechazada.",
+  };
 };
 
-export const rejectSession = async (sessionId: number): Promise<string> => {
-  try {
-    const session = await auth();
+export const acceptSession = async (
+  sessionId: number
+): Promise<SessionActionResult> => respondToSession(sessionId, "accepted");
 
-    if (!session?.user?.id) {
-      throw new Error("Usuario NO AUTORIZADO");
-    }
-    const currentUserId = session.user.id;
-
-    const existingSession = await db.individualSession.findUnique({
-      where: { id: sessionId },
-      include: {
-        tutor: { select: { firstname: true } },
-        student: { select: { firstname: true, lastname: true, email: true } },
-      },
-    });
-
-    if (!existingSession) {
-      throw new Error("Sesión no encontrada");
-    }
-
-    if (existingSession.tutorId !== currentUserId) {
-      throw new Error("No tienes permiso para rechazar esta sesión");
-    }
-
-    const updatedSession = await db.individualSession.update({
-      where: {
-        id: sessionId,
-      },
-      data: {
-        status: "rejected",
-      },
-    });
-
-    await sessionResponseNotificationEmail(
-      existingSession.student.email || "",
-      existingSession.tutor.firstname || "",
-      updatedSession.topic,
-      updatedSession.sessionDateTime,
-      `${existingSession.student.firstname} ${existingSession.student.lastname}`,
-      "rejected"
-    );
-
-    return `Session ${updatedSession.id} has been successfully rejected.`;
-  } catch (error) {
-    console.error("Failed to reject the session:", error);
-    throw new Error(
-      "Unable to reject the session. Please make sure the session ID is correct."
-    );
-  }
-};
+export const rejectSession = async (
+  sessionId: number
+): Promise<SessionActionResult> => respondToSession(sessionId, "rejected");
 
 export const rateSession = async (
   sessionId: number,
