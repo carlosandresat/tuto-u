@@ -112,7 +112,6 @@ export default async function MyProfile() {
                 </a>
               </p>
               <ProfileBasicsForm
-                userId={session?.user?.id || ""}
                 descriptionConfig={userBasicData?.description || ""}
                 whatsappConfig={userBasicData?.whatsapp || ""}
               ></ProfileBasicsForm>
@@ -129,7 +128,6 @@ export default async function MyProfile() {
             </CardHeader>
             <CardContent>
               <ProfilePricingForm
-                userId={session?.user?.id || ""}
                 pricingConfig={JSON.parse(JSON.stringify(pricingConfig))}
               ></ProfilePricingForm>
             </CardContent>
@@ -144,7 +142,6 @@ export default async function MyProfile() {
             </CardHeader>
             <CardContent>
               <ProfileCoursesForm
-                userId={session?.user?.id || ""}
                 courses={courses}
                 coursesConfig={coursesConfig}
               ></ProfileCoursesForm>
@@ -160,7 +157,6 @@ export default async function MyProfile() {
             </CardHeader>
             <CardContent>
               <ProfileAvailabilityForm
-                userId={session?.user?.id || ""}
                 timeOptions={timeOptions}
                 initialAvailability={userAvailability}
               ></ProfileAvailabilityForm>

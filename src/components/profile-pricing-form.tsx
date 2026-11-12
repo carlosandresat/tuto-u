@@ -18,10 +18,8 @@ import { updateUserPricing } from "@/actions/user-configuration";
 import { Prisma } from "@/generated/prisma/client";
 
 export function ProfilePricingForm({
-  userId,
   pricingConfig,
 }: {
-  userId: string;
   pricingConfig: { duration: number; price: Prisma.Decimal }[];
 }) {
   const [isPending, startTransition] = useTransition();
@@ -77,7 +75,7 @@ export function ProfilePricingForm({
 
   function onSubmit(data: z.infer<typeof UserPricingSchema>) {
     startTransition(async () => {
-      await updateUserPricing(data, userId);
+      await updateUserPricing(data);
       toast({
         title: "¡Se han actualizado los precios de tus tutorías!",
       });

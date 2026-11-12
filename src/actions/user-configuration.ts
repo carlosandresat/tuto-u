@@ -13,8 +13,7 @@ import {
 } from "@/schemas";
 
 export const updateUserPricing = async (
-  data: z.infer<typeof UserPricingSchema>,
-  userId: string
+  data: z.infer<typeof UserPricingSchema>
 ) => {
   const session = await auth();
 
@@ -147,8 +146,7 @@ export const updateUserPricing = async (
 };
 
 export const updateUserCourses = async (
-  data: z.infer<typeof UserCoursesSchema>,
-  userId: string
+  data: z.infer<typeof UserCoursesSchema>
 ) => {
   const session = await auth();
 
@@ -186,8 +184,7 @@ export const updateUserCourses = async (
 };
 
 export const updateUserAvailability = async (
-  entries: { dayOfWeek: number; timeSlot: number }[],
-  userId: string
+  entries: { dayOfWeek: number; timeSlot: number }[]
 ) => {
   const session = await auth();
   
@@ -217,8 +214,7 @@ export const updateUserAvailability = async (
 };
 
 export const updateUserDescription = async (
-  data: z.infer<typeof UserBasicsSchema>,
-  userId: string
+  data: z.infer<typeof UserBasicsSchema>
 ) => {
   const session = await auth();
 

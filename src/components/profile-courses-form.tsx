@@ -15,11 +15,9 @@ import { UserCoursesSchema } from "@/schemas";
 import { updateUserCourses } from "@/actions/user-configuration";
 
 export function ProfileCoursesForm({
-  userId,
   courses,
   coursesConfig,
 }: {
-  userId: string;
   courses: { id: number; course: string }[];
   coursesConfig: number[];
 }) {
@@ -34,7 +32,7 @@ export function ProfileCoursesForm({
 
   function onSubmit(data: z.infer<typeof UserCoursesSchema>) {
     startTransition(async () => {
-      updateUserCourses(data, userId);
+      updateUserCourses(data);
       toast({
         title: "¡Se han actualizado tus asignaturas!",
       });

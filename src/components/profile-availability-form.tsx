@@ -16,11 +16,9 @@ import { objectMap } from "@/lib/utils";
 import { updateUserAvailability } from "@/actions/user-configuration";
 
 export function ProfileAvailabilityForm({
-  userId,
   timeOptions,
   initialAvailability,
 }: {
-  userId: string;
   timeOptions: string[];
   initialAvailability: { dayOfWeek: number; timeSlot: number }[];
 }) {
@@ -112,7 +110,7 @@ export function ProfileAvailabilityForm({
         });
       });
 
-      await updateUserAvailability(entries, userId);
+      await updateUserAvailability(entries);
       toast({
         title: "¡Se han actualizado tu horario disponible!",
       });

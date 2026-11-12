@@ -24,11 +24,9 @@ import { updateUserDescription } from "@/actions/user-configuration";
 import { Input } from "@/components/ui/input";
 
 export function ProfileBasicsForm({
-  userId,
   descriptionConfig,
   whatsappConfig,
 }: {
-  userId: string;
   descriptionConfig: string;
   whatsappConfig: string;
 }) {
@@ -44,7 +42,7 @@ export function ProfileBasicsForm({
 
   function onSubmit(data: z.infer<typeof UserBasicsSchema>) {
     startTransition(async () => {
-      await updateUserDescription(data, userId);
+      await updateUserDescription(data);
       toast({
         title: "¡Has actualizado tu información básica!",
       });
