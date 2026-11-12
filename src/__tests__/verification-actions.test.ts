@@ -69,6 +69,7 @@ describe("actions/login - verificación de correo", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     process.env.EMAIL_VERIFICATION_ENFORCED = "true";
+    vi.mocked(sendVerificationCodeEmail).mockResolvedValue({ ok: true });
   });
 
   describe("login", () => {
@@ -175,7 +176,11 @@ describe("actions/login - verificación de correo", () => {
         code: "123456",
         expires: new Date(),
       });
-      vi.mocked(sendVerificationCodeEmail).mockRejectedValue(new Error("Resend caído"));
+      // Resend 3.5 no lanza: devuelve { error }, que sendEmail traduce a { ok: false }.
+      vi.mocked(sendVerificationCodeEmail).mockResolvedValue({
+        ok: false,
+        error: "Resend caído",
+      });
 
       const result = await register({
         firstname: "Juan",
@@ -185,8 +190,10 @@ describe("actions/login - verificación de correo", () => {
       });
 
       expect(result.error).toBeUndefined();
-      expect(result.message).not.toBe("Email ya registrado");
-      expect(result).toMatchObject({ verificationRequired: true });
+      expect(result).toEqual({
+        verificationRequired: true,
+        message: 'Cuenta creada, pero no pudimos enviar el código. Usa "Reenviar código".',
+      });
     });
 
     it("debería crear la cuenta y devolver verificationRequired en el camino feliz", async () => {
@@ -273,6 +280,31 @@ describe("actions/login - verificación de correo", () => {
       expect(issueVerificationCode).not.toHaveBeenCalled();
       expect(sendVerificationCodeEmail).not.toHaveBeenCalled();
       expect(setPendingVerificationEmail).not.toHaveBeenCalled();
+    });
+
+    it("debería devolver un error cuando el correo no se pudo enviar", async () => {
+      vi.mocked(getPendingVerificationEmail).mockResolvedValue(YACHAY_EMAIL);
+      vi.mocked(db.user.findUnique).mockResolvedValue({
+        id: "u1",
+        email: YACHAY_EMAIL,
+        firstname: "Juan",
+        emailVerified: null,
+      } as any);
+      vi.mocked(issueVerificationCode).mockResolvedValue({
+        ok: true,
+        code: "654321",
+        expires: new Date(),
+      });
+      vi.mocked(sendVerificationCodeEmail).mockResolvedValue({
+        ok: false,
+        error: "Resend caído",
+      });
+
+      const result = await resendVerificationCode();
+
+      expect(result).toEqual({
+        error: "Hubo un error al enviar el correo. Por favor inténtalo de nuevo.",
+      });
     });
 
     it("debería informar el cooldown sin enviar correo cuando aún no pasa el tiempo mínimo", async () => {

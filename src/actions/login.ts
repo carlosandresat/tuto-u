@@ -40,16 +40,14 @@ export const login = async (values: z.infer<typeof LoginSchema>) => {
         await setPendingVerificationEmail(email);
         const issued = await issueVerificationCode(email);
         if (issued.ok) {
-          try {
-            await sendVerificationCodeEmail(
-              email,
-              issued.code,
-              existingUser.firstname || "Estudiante"
-            );
-          } catch {
-            // El correo pudo no llegar, pero el código ya quedó guardado y la
-            // página de verificación ofrece reenviarlo.
-          }
+          // sendEmail nunca lanza: un fallo llega como { ok: false }. Si el
+          // correo no sale, el código ya quedó guardado y la página de
+          // verificación ofrece reenviarlo.
+          await sendVerificationCodeEmail(
+            email,
+            issued.code,
+            existingUser.firstname || "Estudiante"
+          );
         }
         // Una contraseña incorrecta contra una cuenta sin verificar NO entra
         // a este bloque: cae directo a signIn() de abajo, authorize() devuelve
@@ -142,9 +140,8 @@ export const register = async (data: z.infer<typeof RegisterSchema>) => {
 
     const issued = await issueVerificationCode(email);
     if (issued.ok) {
-      try {
-        await sendVerificationCodeEmail(email, issued.code, firstname);
-      } catch {
+      const sent = await sendVerificationCodeEmail(email, issued.code, firstname);
+      if (!sent.ok) {
         return {
           verificationRequired: true,
           message:

@@ -33,14 +33,13 @@ export const reset = async (values: z.infer<typeof ResetSchema>) => {
   const protocol = host?.includes("localhost") ? "http" : "https";
   const domain = `${protocol}://${host}`;
 
-  try {
-    await sendPasswordResetEmail(
-      passwordResetToken.email,
-      passwordResetToken.token,
-      userName,
-      domain
-    );
-  } catch (error) {
+  const sent = await sendPasswordResetEmail(
+    passwordResetToken.email,
+    passwordResetToken.token,
+    userName,
+    domain
+  );
+  if (!sent.ok) {
     return { error: "Hubo un error al enviar el correo. Por favor inténtalo de nuevo." };
   }
 

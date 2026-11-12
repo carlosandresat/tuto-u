@@ -79,9 +79,8 @@ export const resendVerificationCode = async () => {
   // expirada" con un código perfectamente vigente en la mano.
   await setPendingVerificationEmail(email);
 
-  try {
-    await sendVerificationCodeEmail(email, issued.code, user.firstname || "Estudiante");
-  } catch {
+  const sent = await sendVerificationCodeEmail(email, issued.code, user.firstname || "Estudiante");
+  if (!sent.ok) {
     return { error: "Hubo un error al enviar el correo. Por favor inténtalo de nuevo." };
   }
 
