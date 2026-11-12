@@ -1,0 +1,215 @@
+import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
+import { db } from "@/lib/db";
+import { auth } from "@/auth";
+import { resolveSessionPrice, getActiveMentorIds } from "@/lib/mentors";
+import { isSlotDeclared, slotCandidates } from "@/lib/tutor-availability";
+import { getAvailableTutors, requestIndividualSession } from "@/actions/session-request";
+
+vi.mock("@/lib/db", () => ({
+  db: {
+    user: { findUnique: vi.fn() },
+    course: { findUnique: vi.fn() },
+    tutorCourse: { findFirst: vi.fn(), findMany: vi.fn() },
+    tutorAvailability: { findFirst: vi.fn() },
+    individualSession: { findFirst: vi.fn(), create: vi.fn() },
+  },
+}));
+
+vi.mock("@/auth", () => ({ auth: vi.fn() }));
+vi.mock("@/lib/mentors", () => ({
+  resolveSessionPrice: vi.fn(),
+  getActiveMentorIds: vi.fn(),
+}));
+vi.mock("@/lib/mail", () => ({ newSessionTutorNotificationEmail: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
+
+const NOW = new Date("2026-11-09T15:00:00.000Z");
+// Lunes 16 de noviembre de 2026, 10:00 en Ecuador = 15:00 UTC.
+const SESSION_AT = "2026-11-16T15:00:00.000Z";
+
+const request = (overrides: Partial<Parameters<typeof requestIndividualSession>[0]> = {}) =>
+  requestIndividualSession({
+    studentId: "student1",
+    tutorId: "tutor1",
+    courseId: 7,
+    sessionDateTime: SESSION_AT,
+    duration: 60,
+    price: 5,
+    place: "Biblioteca",
+    online: false,
+    topic: "Integrales por partes",
+    ...overrides,
+  });
+
+describe("disponibilidad del tutor", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("debería aceptar el bloque de la hora y el de la hora anterior", () => {
+    expect(slotCandidates({ dayOfWeek: 1, timeSlot: 15 })).toEqual([
+      { dayOfWeek: 1, timeSlot: 15 },
+      { dayOfWeek: 1, timeSlot: 14 },
+    ]);
+  });
+
+  it("debería pasar al día anterior a medianoche UTC (domingo 00:00 → sábado 23:00)", () => {
+    expect(slotCandidates({ dayOfWeek: 0, timeSlot: 0 })).toEqual([
+      { dayOfWeek: 0, timeSlot: 0 },
+      { dayOfWeek: 6, timeSlot: 23 },
+    ]);
+  });
+
+  it("debería consultar los bloques UTC del instante de la sesión", async () => {
+    vi.mocked(db.tutorAvailability.findFirst).mockResolvedValue({ id: 1 } as any);
+
+    // Domingo 19:00 en Ecuador = lunes 00:00 UTC.
+    const declared = await isSlotDeclared("tutor1", "2026-11-16T00:00:00.000Z");
+
+    expect(declared).toBe(true);
+    expect(db.tutorAvailability.findFirst).toHaveBeenCalledWith({
+      where: {
+        tutorId: "tutor1",
+        OR: [
+          { dayOfWeek: 1, timeSlot: 0 },
+          { dayOfWeek: 0, timeSlot: 23 },
+        ],
+      },
+      select: { id: true },
+    });
+  });
+
+  it("debería devolver false si no hay bloque declarado", async () => {
+    vi.mocked(db.tutorAvailability.findFirst).mockResolvedValue(null);
+
+    expect(await isSlotDeclared("tutor1", SESSION_AT)).toBe(false);
+  });
+});
+
+describe("Server Actions - requestIndividualSession", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    vi.mocked(auth).mockResolvedValue({ user: { id: "student1" } } as any);
+    vi.mocked(db.tutorCourse.findFirst).mockResolvedValue({ id: 1 } as any);
+    vi.mocked(db.tutorAvailability.findFirst).mockResolvedValue({ id: 1 } as any);
+    vi.mocked(db.individualSession.findFirst).mockResolvedValue(null);
+    vi.mocked(resolveSessionPrice).mockResolvedValue({ price: 5 } as any);
+    vi.mocked(db.user.findUnique).mockResolvedValue(null);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("debería rechazar una solicitud sin sesión activa", async () => {
+    vi.mocked(auth).mockResolvedValue(null as any);
+
+    const result = await request();
+
+    expect(result).toEqual({ error: "Usuario NO AUTORIZADO" });
+    expect(db.individualSession.create).not.toHaveBeenCalled();
+  });
+
+  it("debería rechazar que el estudiante se solicite a sí mismo", async () => {
+    const result = await request({ tutorId: "student1" });
+
+    expect(result).toEqual({ error_message: "No puedes solicitarte una tutoría a ti mismo" });
+    expect(db.individualSession.create).not.toHaveBeenCalled();
+  });
+
+  it("debería rechazar un tutor que no da el curso", async () => {
+    vi.mocked(db.tutorCourse.findFirst).mockResolvedValue(null);
+
+    const result = await request();
+
+    expect(db.tutorCourse.findFirst).toHaveBeenCalledWith({
+      where: { tutorId: "tutor1", courseId: 7 },
+      select: { id: true },
+    });
+    expect(result).toEqual({
+      error_message: "Este tutor no ofrece tutorías para el curso elegido",
+    });
+    expect(db.individualSession.create).not.toHaveBeenCalled();
+  });
+
+  it("debería rechazar un horario que el tutor no declaró", async () => {
+    vi.mocked(db.tutorAvailability.findFirst).mockResolvedValue(null);
+
+    const result = await request();
+
+    expect(result).toEqual({
+      error_message: "El tutor no tiene disponibilidad en el horario elegido",
+    });
+    expect(db.individualSession.create).not.toHaveBeenCalled();
+  });
+
+  it("debería rechazar una solicitud duplicada pendiente o aceptada", async () => {
+    vi.mocked(db.individualSession.findFirst).mockResolvedValue({ id: 3 } as any);
+
+    const result = await request();
+
+    expect(db.individualSession.findFirst).toHaveBeenCalledWith({
+      where: {
+        studentId: "student1",
+        tutorId: "tutor1",
+        sessionDateTime: new Date(SESSION_AT),
+        status: { in: ["requested", "accepted"] },
+      },
+      select: { id: true },
+    });
+    expect(result).toEqual({
+      error_message: "Ya tienes una solicitud con este tutor para ese mismo horario",
+    });
+    expect(db.individualSession.create).not.toHaveBeenCalled();
+  });
+
+  it("debería crear la sesión cuando todo cuadra, con el estudiante de la sesión", async () => {
+    await request({ studentId: "otro-estudiante" });
+
+    expect(db.individualSession.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        studentId: "student1",
+        tutorId: "tutor1",
+        courseId: 7,
+        price: 5,
+        status: "requested",
+      }),
+    });
+  });
+});
+
+describe("Server Actions - getAvailableTutors", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(auth).mockResolvedValue({ user: { id: "student1" } } as any);
+    vi.mocked(db.tutorCourse.findMany).mockResolvedValue([]);
+    vi.mocked(db.course.findUnique).mockResolvedValue({ isLeveling: false } as any);
+    vi.mocked(getActiveMentorIds).mockResolvedValue(new Set());
+  });
+
+  it("debería excluir al usuario actual y usar la regla de bloques de 2 h", async () => {
+    await getAvailableTutors(7, 1, 15);
+
+    expect(db.tutorCourse.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          courseId: 7,
+          tutorId: { not: "student1" },
+          tutor: {
+            availabilities: {
+              some: {
+                OR: [
+                  { dayOfWeek: 1, timeSlot: 15 },
+                  { dayOfWeek: 1, timeSlot: 14 },
+                ],
+              },
+            },
+          },
+        },
+      })
+    );
+  });
+});

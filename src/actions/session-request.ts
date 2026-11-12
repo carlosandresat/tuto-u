@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { IndividualSessionActionSchema } from "@/schemas";
 import { getActiveMentorIds, resolveSessionPrice } from "@/lib/mentors";
+import { isSlotDeclared, slotCandidates } from "@/lib/tutor-availability";
 
 export const getAvailableTutors = async (
   courseId: number,
@@ -18,22 +19,17 @@ export const getAvailableTutors = async (
   if (!session?.user?.id) {
     throw new Error("Unauthorized: no active session.");
   }
+  const currentUserId = session.user.id;
 
   try {
-    const previousTimeSlot = timeSlot === 0 ? 23 : timeSlot - 1;
-    const previousDayOfWeek = timeSlot === 0 ? (dayOfWeek - 1 + 7) % 7 : dayOfWeek;
-
     const tutors = await db.tutorCourse.findMany({
       where: {
         courseId: courseId,
+        // Nadie se ve a sí mismo como tutor disponible.
+        tutorId: { not: currentUserId },
         tutor: {
           availabilities: {
-            some: {
-              OR: [
-                { dayOfWeek: dayOfWeek, timeSlot: timeSlot },
-                { dayOfWeek: previousDayOfWeek, timeSlot: previousTimeSlot },
-              ],
-            },
+            some: { OR: slotCandidates({ dayOfWeek, timeSlot }) },
           },
         },
       },
@@ -114,7 +110,41 @@ export const requestIndividualSession = async (data: {
 
   const { tutorId, courseId, sessionDateTime, duration, place, online,
     topic  } = validatedFields.data;
+
+  if (tutorId === currentUserId) {
+    return { error_message: "No puedes solicitarte una tutoría a ti mismo" };
+  }
+
   try {
+    // Nada de lo que elige el navegador se da por bueno: el tutor debe dar el
+    // curso y tener declarado ese horario.
+    const teachesCourse = await db.tutorCourse.findFirst({
+      where: { tutorId, courseId },
+      select: { id: true },
+    });
+    if (!teachesCourse) {
+      return { error_message: "Este tutor no ofrece tutorías para el curso elegido" };
+    }
+
+    if (!(await isSlotDeclared(tutorId, sessionDateTime))) {
+      return { error_message: "El tutor no tiene disponibilidad en el horario elegido" };
+    }
+
+    const duplicate = await db.individualSession.findFirst({
+      where: {
+        studentId: currentUserId,
+        tutorId,
+        sessionDateTime: new Date(sessionDateTime),
+        status: { in: ["requested", "accepted"] },
+      },
+      select: { id: true },
+    });
+    if (duplicate) {
+      return {
+        error_message: "Ya tienes una solicitud con este tutor para ese mismo horario",
+      };
+    }
+
     // El precio lo decide el servidor (regla de mentores incluida); el `price`
     // que manda el cliente se ignora a propósito.
     const pricing = await resolveSessionPrice({ tutorId, courseId, duration });

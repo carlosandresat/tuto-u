@@ -27,7 +27,9 @@ vi.mock("@/lib/db", () => {
       },
       academicPeriod: { findMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
       userAchievement: { findMany: vi.fn(), createMany: vi.fn() },
-      individualSession: { create: vi.fn() },
+      individualSession: { create: vi.fn(), findFirst: vi.fn() },
+      tutorCourse: { findFirst: vi.fn() },
+      tutorAvailability: { findFirst: vi.fn() },
       $transaction: vi.fn(),
     },
   };
@@ -183,6 +185,9 @@ describe("programa de mentores", () => {
         { email: "tutor@yachaytech.edu.ec" },
       ] as any);
       vi.mocked(db.user.findUnique).mockResolvedValue(null);
+      vi.mocked(db.tutorCourse.findFirst).mockResolvedValue({ id: 1 } as any);
+      vi.mocked(db.tutorAvailability.findFirst).mockResolvedValue({ id: 1 } as any);
+      vi.mocked(db.individualSession.findFirst).mockResolvedValue(null);
 
       await requestIndividualSession({
         studentId: "student1",
