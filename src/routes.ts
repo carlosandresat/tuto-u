@@ -1,18 +1,17 @@
 export const publicRoutes = [
     "/",
     "/faq",
-    "/how",
     "/ourteam",
     "/preregister",
     "/patch-notes",
-    "/pricing"
+    // El enlace de restablecimiento debe abrirse aunque haya sesión iniciada.
+    "/auth/new-password",
 ];
 
 export const authRoutes = [
     "/auth/login",
     "/auth/register",
     "/auth/reset",
-    "/auth/new-password",
     "/auth/verify-email",
 ];
 
