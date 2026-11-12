@@ -12,6 +12,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn, capitalizeMonth } from "@/lib/utils";
+import { formatAppDate, formatAppTime } from "@/lib/app-time";
 
 import {
   Calendar,
@@ -99,11 +100,7 @@ export function StudentSessionCard({
           <Calendar />
           <p>
             {capitalizeMonth(
-              rawDateTime.toLocaleDateString("es-ES", {
-                day: "2-digit",
-                month: "short",
-                year: "numeric",
-              })
+              formatAppDate(rawDateTime)
             )}
           </p>
         </div>
@@ -111,11 +108,7 @@ export function StudentSessionCard({
           <Clock1 />
           <p>
             {" "}
-            {rawDateTime.toLocaleTimeString("en-US", {
-              hour: "2-digit",
-              minute: "2-digit",
-              hour12: true,
-            })}
+            {formatAppTime(rawDateTime)}
           </p>
         </div>
         <div className="flex space-x-2">
