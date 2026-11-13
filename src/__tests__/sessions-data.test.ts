@@ -55,6 +55,7 @@ const buildSession = (overrides: Record<string, unknown> = {}) => ({
   sessionDateTime: new Date(Date.now() + 24 * HOUR),
   studentRating: null as number | null,
   tutorRating: null as number | null,
+  course: { name: "Cálculo I" },
   tutor: { firstname: "Tito", lastname: "Tutor", email: "tito@yachaytech.edu.ec" },
   student: { firstname: "Ana", lastname: "Alumna", email: "ana@yachaytech.edu.ec" },
   ...overrides,
@@ -215,7 +216,8 @@ describe("Acciones de ciclo de vida de la sesión", () => {
       expect(sessionCancelNotificationEmail).toHaveBeenCalledWith(
         "tito@yachaytech.edu.ec",
         "Tito Tutor",
-        expect.any(Date)
+        row.sessionDateTime,
+        { courseName: "Cálculo I", canceledBy: "Ana Alumna" }
       );
     });
 
@@ -228,6 +230,12 @@ describe("Acciones de ciclo de vida de la sesión", () => {
       const result = await cancelSession(7);
 
       expect(result).toEqual({ success: "La sesión fue cancelada." });
+      expect(sessionCancelNotificationEmail).toHaveBeenCalledWith(
+        "ana@yachaytech.edu.ec",
+        "Ana Alumna",
+        row.sessionDateTime,
+        { courseName: "Cálculo I", canceledBy: "Tito Tutor" }
+      );
     });
 
     it("no debería dejar que el tutor cancele una solicitud sin responder", async () => {

@@ -1,7 +1,7 @@
 
 import { Resend } from "resend";
 import { capitalizeFirstLetter } from "@/lib/utils"
-import { APP_TIME_ZONE } from "@/lib/app-time"
+import { APP_TIME_ZONE, formatAppDateTime } from "@/lib/app-time"
 import SessionRequestEmail from "@/components/email-templates/session-request";
 import SessionResponseEmail from "@/components/email-templates/session-response-email";
 import SessionCancelEmail from "@/components/email-templates/session-cancel-email";
@@ -134,31 +134,28 @@ export const sessionResponseNotificationEmail = async (email: string, tutorName:
   });
 };
 
-export const sessionCancelNotificationEmail = async (email: string, userName: string, date:Date) => {
-  // Use Intl.DateTimeFormat to format the date
-  const formattedDate = date.toLocaleString('es-US', {
-    timeZone: APP_TIME_ZONE, // Specify the desired timezone
-    weekday: 'long',
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  });
-  const formattedTime = date.toLocaleString('en-US', {
-    timeZone: APP_TIME_ZONE, // Specify the desired timezone
-    hour: 'numeric',
-    minute: 'numeric',
-    hour12: true, // Use 12-hour format
-    timeZoneName: 'long',
-  }); 
-  
+/**
+ * Aviso de cancelación al otro participante. `sessionDate` es la fecha de la
+ * sesión cancelada (no la de la cancelación), en hora de Ecuador.
+ */
+export const sessionCancelNotificationEmail = async (
+  email: string,
+  userName: string,
+  sessionDate: Date,
+  details: { courseName?: string; canceledBy?: string } = {}
+) => {
+  const sessionDateTime = formatAppDateTime(sessionDate);
+  const { courseName, canceledBy } = details;
+
   return sendEmail({
     to: email,
-    subject: `Tutoría cancelada`,
-    react: SessionCancelEmail({ userName, sessionDate: capitalizeFirstLetter(formattedDate), sessionTime: formattedTime}),
+    subject: courseName ? `Tutoría cancelada: ${courseName}` : "Tutoría cancelada",
+    react: SessionCancelEmail({ userName, courseName, sessionDateTime, canceledBy }),
     devLogContext: {
       userName,
-      sessionDate: capitalizeFirstLetter(formattedDate),
-      sessionTime: formattedTime,
+      courseName,
+      sessionDateTime,
+      canceledBy,
     },
   });
 };

@@ -56,6 +56,7 @@ export const cancelSession = async (
       include: {
         tutor: { select: { firstname: true, lastname: true, email: true } },
         student: { select: { firstname: true, lastname: true, email: true } },
+        course: { select: { name: true } },
       },
     });
 
@@ -85,10 +86,15 @@ export const cancelSession = async (
     }
 
     const recipient = isStudent ? existingSession.tutor : existingSession.student;
+    const canceller = isStudent ? existingSession.student : existingSession.tutor;
     const mail = await sessionCancelNotificationEmail(
       recipient.email || "",
       `${recipient.firstname} ${recipient.lastname}`,
-      new Date()
+      existingSession.sessionDateTime,
+      {
+        courseName: existingSession.course.name,
+        canceledBy: `${canceller.firstname} ${canceller.lastname}`,
+      }
     );
     if (!mail.ok) {
       console.error("[sessions] No se pudo avisar la cancelación", {

@@ -11,13 +11,16 @@ import {
 } from "@react-email/components";
 
 const SessionCancelEmail = ({
-    userName,
-  sessionDate,
-  sessionTime,
+  userName,
+  courseName,
+  sessionDateTime,
+  canceledBy,
 }: {
-    userName: string;
-  sessionDate: string;
-  sessionTime: string;
+  userName: string;
+  courseName?: string;
+  /** Fecha y hora de la sesión cancelada, ya formateada en hora de Ecuador. */
+  sessionDateTime: string;
+  canceledBy?: string;
 }) => (
   <Html>
     <Head />
@@ -32,7 +35,9 @@ const SessionCancelEmail = ({
             Hola <strong>{userName}</strong>!
           </Text>
           <Text style={text}>
-            Te informamos que una sesión de tutoría ha sido cancelada.
+            {canceledBy ? <strong>{canceledBy}</strong> : "La otra persona"} canceló
+            la tutoría{courseName ? <> de <strong>{courseName}</strong></> : null}{" "}
+            programada para el <strong>{sessionDateTime}</strong> (hora de Ecuador).
           </Text>
         </Section>
         <div style={buttonContainer}>
@@ -40,7 +45,7 @@ const SessionCancelEmail = ({
             Ver detalles en Tuto-U
           </Link>
         </div>
-        <Text style={footer}>Tuto-U ({sessionDate}, {sessionTime})</Text>
+        <Text style={footer}>Tuto-U</Text>
       </Container>
     </Body>
   </Html>
