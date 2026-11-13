@@ -161,7 +161,8 @@ export const requestIndividualSession = async (data: {
         courseId,
         sessionDateTime,
         duration,
-        place,
+        // Un solo valor para las sesiones virtuales, venga lo que venga del cliente.
+        place: online ? "Virtual" : place,
         online,
         topic,
         price: pricing.price,

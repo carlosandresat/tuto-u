@@ -144,7 +144,7 @@ export function ProfileRequestForm({
         duration: parseInt(data.duration),
         price,
         place: data.isOnline
-          ? "Online"
+          ? "Virtual"
           : data.place !== undefined && data.place !== ""
           ? data.place
           : "A disposición del tutor",

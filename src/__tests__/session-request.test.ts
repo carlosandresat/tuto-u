@@ -224,6 +224,14 @@ describe("Server Actions - requestIndividualSession", () => {
     expect(redirect).toHaveBeenCalledWith("/home");
   });
 
+  it("debería guardar \"Virtual\" como lugar de toda sesión en línea", async () => {
+    await request({ online: true, place: "Online" });
+
+    expect(db.individualSession.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ online: true, place: "Virtual" }),
+    });
+  });
+
   it("debería crear la sesión cuando todo cuadra, con el estudiante de la sesión", async () => {
     await request({ studentId: "otro-estudiante" });
 
