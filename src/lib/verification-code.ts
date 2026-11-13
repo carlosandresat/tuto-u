@@ -169,8 +169,12 @@ export type VerifyResult =
  *
  * ORDEN CRÍTICO, no reordenar:
  *   1. Fila inexistente -> no_code.
- *   2. Expirada -> se borra y se devuelve expired ANTES de tocar `attempts`,
- *      para que un código ya muerto no consuma intentos.
+ *   2. Expirada -> expired ANTES de tocar `attempts`, para que un código ya
+ *      muerto no consuma intentos. La fila NO se borra: su `expires` en el
+ *      pasado ya la invalida (este mismo chequeo la rechaza siempre), y
+ *      conserva `sendCount`/`windowStartedAt`. Borrarla reiniciaba la ventana
+ *      de envíos, así que dejar vencer el código esquivaba el tope por hora.
+ *      El próximo issueVerificationCode la reescribe en su lugar.
  *   3. Incremento atómico de `attempts` guardado por `attempts < MAX` -> si
  *      no hay fila que cumpla la condición, ya se agotaron. El incremento
  *      ocurre ANTES del bcrypt.compare: fail-closed, un crash a mitad de la
@@ -190,7 +194,6 @@ export const verifyVerificationCode = async (
   }
 
   if (row.expires < new Date()) {
-    await db.emailVerificationCode.delete({ where: { email } });
     return { status: "expired" };
   }
 
@@ -213,9 +216,4 @@ export const verifyVerificationCode = async (
     db.emailVerificationCode.delete({ where: { email } }),
   ]);
   return { status: "ok" };
-};
-
-/** Borra el código vivo de un correo, si existe. Usado al limpiar tras cancelar. */
-export const clearVerificationCode = async (email: string): Promise<void> => {
-  await db.emailVerificationCode.deleteMany({ where: { email } });
 };

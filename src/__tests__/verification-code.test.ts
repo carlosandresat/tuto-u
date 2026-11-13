@@ -85,7 +85,7 @@ describe("lib/verification-code", () => {
       expect(db.emailVerificationCode.updateMany).not.toHaveBeenCalled();
     });
 
-    it("debería borrar la fila y devolver expired SIN incrementar intentos", async () => {
+    it("debería devolver expired SIN borrar la fila ni incrementar intentos", async () => {
       vi.mocked(db.emailVerificationCode.findUnique).mockResolvedValue({
         id: "1",
         email: "a@yachaytech.edu.ec",
@@ -100,9 +100,10 @@ describe("lib/verification-code", () => {
       const result = await verifyVerificationCode("a@yachaytech.edu.ec", "123456");
 
       expect(result).toEqual({ status: "expired" });
-      expect(db.emailVerificationCode.delete).toHaveBeenCalledWith({
-        where: { email: "a@yachaytech.edu.ec" },
-      });
+      // Borrar la fila reiniciaba sendCount y windowStartedAt: dejar vencer el
+      // código bastaba para esquivar el tope de envíos por ventana.
+      expect(db.emailVerificationCode.delete).not.toHaveBeenCalled();
+      expect(db.emailVerificationCode.deleteMany).not.toHaveBeenCalled();
       // Un código ya expirado no debe consumir intentos: el orden crítico del
       // módulo exige que la expiración se resuelva ANTES del incremento.
       expect(db.emailVerificationCode.updateMany).not.toHaveBeenCalled();
