@@ -1,6 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/admin";
+import { APP_UTC_OFFSET_HOURS } from "@/lib/app-time";
 import {
   SESSION_STATS_LABELS,
   STORED_SESSION_STATUSES,
@@ -445,30 +446,36 @@ export const getSessionsByStatus = async (): Promise<SessionsByStatusRow[]> => {
 // ---------------------------------------------------------------------------
 
 export type SignupsPerWeekRow = {
-  /** Lunes de la semana, en UTC, como "YYYY-MM-DD". */
+  /** Lunes de la semana, en hora de Ecuador, como "YYYY-MM-DD". */
   weekStart: string;
   signups: number;
 };
 
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const MS_PER_HOUR = 60 * 60 * 1000;
+const MS_PER_DAY = 24 * MS_PER_HOUR;
 const MS_PER_WEEK = 7 * MS_PER_DAY;
+const APP_OFFSET_MS = APP_UTC_OFFSET_HOURS * MS_PER_HOUR;
 
 /**
- * Lunes 00:00 UTC de la semana que contiene `date`.
+ * Instante en que empieza (lunes 00:00 en Ecuador) la semana que contiene `date`.
  *
- * En UTC explícito, como el resto de la app (ver la nota de husos horarios en
- * CLAUDE.md), y alineado con `date_trunc('week', ...)` de Postgres, que también
- * arranca en lunes.
+ * La interfaz muestra todo en hora de Ecuador (D10), así que un registro del domingo
+ * a las 21:00 en Ecuador —lunes 02:00 UTC— cuenta en la semana del domingo, no en la
+ * siguiente. Ecuador está en UTC-5 fijo, sin horario de verano: todas las semanas
+ * duran exactamente `MS_PER_WEEK` y el instante devuelto (lunes 05:00 UTC) cae en
+ * la misma fecha calendario que el lunes de Ecuador.
  */
-const startOfUtcWeek = (date: Date) => {
-  const utcMidnight = Date.UTC(
-    date.getUTCFullYear(),
-    date.getUTCMonth(),
-    date.getUTCDate()
+export const startOfAppWeek = (date: Date) => {
+  // Reloj de pared de Ecuador expresado en los campos UTC de un Date.
+  const wall = new Date(date.getTime() + APP_OFFSET_MS);
+  const wallMidnight = Date.UTC(
+    wall.getUTCFullYear(),
+    wall.getUTCMonth(),
+    wall.getUTCDate()
   );
   // getUTCDay(): 0 = domingo. (día + 6) % 7 = días transcurridos desde el lunes.
-  const daysSinceMonday = (new Date(utcMidnight).getUTCDay() + 6) % 7;
-  return new Date(utcMidnight - daysSinceMonday * MS_PER_DAY);
+  const daysSinceMonday = (wall.getUTCDay() + 6) % 7;
+  return new Date(wallMidnight - daysSinceMonday * MS_PER_DAY - APP_OFFSET_MS);
 };
 
 /**
@@ -491,7 +498,7 @@ export const getSignupsPerWeek = async (): Promise<SignupsPerWeekRow[]> => {
 
     const counts = new Map<number, number>();
     for (const user of users) {
-      const weekStart = startOfUtcWeek(user.createdAt).getTime();
+      const weekStart = startOfAppWeek(user.createdAt).getTime();
       counts.set(weekStart, (counts.get(weekStart) ?? 0) + 1);
     }
 

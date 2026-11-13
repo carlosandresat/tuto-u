@@ -6,7 +6,9 @@ import {
   getAveragePricePerCourse,
   getAveragePricePerDuration,
   getSessionsByStatus,
+  getSignupsPerWeek,
   getTutorSupply,
+  startOfAppWeek,
 } from "@/data/admin-stats";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/admin";
@@ -361,6 +363,73 @@ describe("data/admin-stats", () => {
       const result = await getSessionsByStatus();
 
       expect(result.some((row) => row.status === "other")).toBe(false);
+    });
+  });
+  describe("startOfAppWeek", () => {
+    it("debería devolver el lunes 00:00 de Ecuador (05:00 UTC) para un miércoles", () => {
+      expect(startOfAppWeek(new Date("2026-11-11T15:00:00Z")).toISOString()).toBe(
+        "2026-11-09T05:00:00.000Z"
+      );
+    });
+
+    it("debería contar el domingo 21:00 de Ecuador (lunes 02:00 UTC) en la semana del domingo", () => {
+      expect(startOfAppWeek(new Date("2026-11-16T02:00:00Z")).toISOString()).toBe(
+        "2026-11-09T05:00:00.000Z"
+      );
+    });
+
+    it("debería mantener el domingo 23:59 de Ecuador en la semana que termina", () => {
+      expect(startOfAppWeek(new Date("2026-11-16T04:59:59Z")).toISOString()).toBe(
+        "2026-11-09T05:00:00.000Z"
+      );
+    });
+
+    it("debería abrir una semana nueva justo en el lunes 00:00 de Ecuador", () => {
+      expect(startOfAppWeek(new Date("2026-11-16T05:00:00Z")).toISOString()).toBe(
+        "2026-11-16T05:00:00.000Z"
+      );
+    });
+  });
+
+  describe("getSignupsPerWeek", () => {
+    it("debería rechazar cuando requireAdmin lanza una excepción", async () => {
+      vi.mocked(requireAdmin).mockRejectedValue(new Error("Forbidden"));
+
+      await expect(getSignupsPerWeek()).rejects.toThrow("Forbidden");
+      expect(db.user.findMany).not.toHaveBeenCalled();
+    });
+
+    it("debería devolver una lista vacía cuando no hay usuarios", async () => {
+      vi.mocked(db.user.findMany).mockResolvedValue([] as any);
+
+      expect(await getSignupsPerWeek()).toEqual([]);
+    });
+
+    it("debería agrupar por semana de Ecuador y no por semana UTC", async () => {
+      vi.mocked(db.user.findMany).mockResolvedValue([
+        // Domingo 15 a las 21:00 en Ecuador: ya es lunes 16 en UTC.
+        { createdAt: new Date("2026-11-16T02:00:00Z") },
+        // Lunes 16 a la 01:00 en Ecuador.
+        { createdAt: new Date("2026-11-16T06:00:00Z") },
+      ] as any);
+
+      expect(await getSignupsPerWeek()).toEqual([
+        { weekStart: "2026-11-09", signups: 1 },
+        { weekStart: "2026-11-16", signups: 1 },
+      ]);
+    });
+
+    it("debería rellenar con cero las semanas sin registros", async () => {
+      vi.mocked(db.user.findMany).mockResolvedValue([
+        { createdAt: new Date("2026-11-02T12:00:00Z") },
+        { createdAt: new Date("2026-11-18T12:00:00Z") },
+      ] as any);
+
+      expect(await getSignupsPerWeek()).toEqual([
+        { weekStart: "2026-11-02", signups: 1 },
+        { weekStart: "2026-11-09", signups: 0 },
+        { weekStart: "2026-11-16", signups: 1 },
+      ]);
     });
   });
 });
