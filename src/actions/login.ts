@@ -9,7 +9,11 @@ import { AuthError } from "next-auth";
 import { db } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
 import { resolveUserIdentity } from "@/lib/user-identity";
-import { issueVerificationCode } from "@/lib/verification-code";
+import {
+  VERIFICATION_SEND_FAILED_MESSAGE,
+  issueFailureMessage,
+  issueVerificationCode,
+} from "@/lib/verification-code";
 import { sendVerificationCodeEmail } from "@/lib/mail";
 import { setPendingVerificationEmail } from "@/lib/verification-cookie";
 
@@ -38,21 +42,32 @@ export const login = async (values: z.infer<typeof LoginSchema>) => {
       const passwordsMatch = await bcrypt.compare(password, existingUser.password);
       if (passwordsMatch) {
         await setPendingVerificationEmail(email);
-        const issued = await issueVerificationCode(email);
-        if (issued.ok) {
-          // sendEmail nunca lanza: un fallo llega como { ok: false }. Si el
-          // correo no sale, el código ya quedó guardado y la página de
-          // verificación ofrece reenviarlo.
-          await sendVerificationCodeEmail(
-            email,
-            issued.code,
-            existingUser.firstname || "Estudiante"
-          );
-        }
         // Una contraseña incorrecta contra una cuenta sin verificar NO entra
         // a este bloque: cae directo a signIn() de abajo, authorize() devuelve
         // null, y el usuario ve "¡Credenciales inválidas!" -- idéntico a una
         // cuenta inexistente. No se envía ningún código en ese caso.
+        //
+        // En los tres casos se manda a la página de verificación (allí puede
+        // reenviar), pero el mensaje solo dice "te enviamos un código" si el
+        // código se emitió Y el correo salió.
+        const issued = await issueVerificationCode(email);
+        if (!issued.ok) {
+          return {
+            verificationRequired: true,
+            success: `Debes verificar tu correo. ${issueFailureMessage(issued)}`,
+          };
+        }
+        const sent = await sendVerificationCodeEmail(
+          email,
+          issued.code,
+          existingUser.firstname || "Estudiante"
+        );
+        if (!sent.ok) {
+          return {
+            verificationRequired: true,
+            success: `Debes verificar tu correo. ${VERIFICATION_SEND_FAILED_MESSAGE}`,
+          };
+        }
         return {
           verificationRequired: true,
           success: "Debes verificar tu correo. Te enviamos un código de 6 dígitos.",
@@ -138,16 +153,21 @@ export const register = async (data: z.infer<typeof RegisterSchema>) => {
 
     await setPendingVerificationEmail(email);
 
+    // La cuenta ya existe: aunque el código no salga, se manda a verificar
+    // (allí puede reenviar), pero sin afirmar que se envió.
     const issued = await issueVerificationCode(email);
-    if (issued.ok) {
-      const sent = await sendVerificationCodeEmail(email, issued.code, firstname);
-      if (!sent.ok) {
-        return {
-          verificationRequired: true,
-          message:
-            'Cuenta creada, pero no pudimos enviar el código. Usa "Reenviar código".',
-        };
-      }
+    if (!issued.ok) {
+      return {
+        verificationRequired: true,
+        message: `Cuenta creada. ${issueFailureMessage(issued)}`,
+      };
+    }
+    const sent = await sendVerificationCodeEmail(email, issued.code, firstname);
+    if (!sent.ok) {
+      return {
+        verificationRequired: true,
+        message: `Cuenta creada. ${VERIFICATION_SEND_FAILED_MESSAGE}`,
+      };
     }
 
     return {

@@ -27,6 +27,21 @@ export type IssueResult =
   | { ok: false; reason: "cooldown"; retryAfterSeconds: number }
   | { ok: false; reason: "send_limit" };
 
+export const VERIFICATION_SEND_FAILED_MESSAGE =
+  "Hubo un error al enviar el correo. Por favor inténtalo de nuevo.";
+
+/**
+ * Texto para el usuario cuando no se emitió un código. Lo comparten login,
+ * register y resendVerificationCode para que ninguno diga "te enviamos un
+ * código" cuando no lo hizo.
+ */
+export const issueFailureMessage = (
+  issued: Extract<IssueResult, { ok: false }>
+): string =>
+  issued.reason === "cooldown"
+    ? `Espera ${issued.retryAfterSeconds} segundos antes de solicitar otro código.`
+    : "Has solicitado demasiados códigos. Inténtalo más tarde.";
+
 /**
  * Emite (o reemplaza) el código vivo de un correo.
  *

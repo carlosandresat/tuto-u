@@ -35,7 +35,10 @@ vi.mock("@/lib/user-identity", () => ({
   resolveUserIdentity: vi.fn(),
 }));
 
-vi.mock("@/lib/verification-code", () => ({
+// Se conservan los helpers puros reales (issueFailureMessage y el texto de
+// fallo de envío) para que las pruebas comparen los mensajes que ve el usuario.
+vi.mock("@/lib/verification-code", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/verification-code")>()),
   issueVerificationCode: vi.fn(),
   verifyVerificationCode: vi.fn(),
 }));
@@ -161,6 +164,76 @@ describe("actions/login - verificación de correo", () => {
       expect(db.user.findUnique).not.toHaveBeenCalled();
       expect(signIn).toHaveBeenCalledTimes(1);
     });
+
+    describe("cuando no se envía el código", () => {
+      const mockUnverifiedUser = async () => {
+        const passwordHash = await bcrypt.hash("password123", 10);
+        vi.mocked(db.user.findUnique).mockResolvedValue({
+          id: "u1",
+          email: YACHAY_EMAIL,
+          firstname: "Juan",
+          password: passwordHash,
+          emailVerified: null,
+        } as any);
+      };
+
+      it("NO debería decir que envió un código cuando hay espera, ni enviar correo", async () => {
+        await mockUnverifiedUser();
+        vi.mocked(issueVerificationCode).mockResolvedValue({
+          ok: false,
+          reason: "cooldown",
+          retryAfterSeconds: 42,
+        });
+
+        const result = await login({ email: YACHAY_EMAIL, password: "password123" });
+
+        expect(result).toEqual({
+          verificationRequired: true,
+          success:
+            "Debes verificar tu correo. Espera 42 segundos antes de solicitar otro código.",
+        });
+        expect(sendVerificationCodeEmail).not.toHaveBeenCalled();
+        expect(signIn).not.toHaveBeenCalled();
+      });
+
+      it("NO debería decir que envió un código cuando se agotó el cupo", async () => {
+        await mockUnverifiedUser();
+        vi.mocked(issueVerificationCode).mockResolvedValue({
+          ok: false,
+          reason: "send_limit",
+        });
+
+        const result = await login({ email: YACHAY_EMAIL, password: "password123" });
+
+        expect(result).toEqual({
+          verificationRequired: true,
+          success:
+            "Debes verificar tu correo. Has solicitado demasiados códigos. Inténtalo más tarde.",
+        });
+        expect(sendVerificationCodeEmail).not.toHaveBeenCalled();
+      });
+
+      it("NO debería decir que envió un código cuando el correo falla", async () => {
+        await mockUnverifiedUser();
+        vi.mocked(issueVerificationCode).mockResolvedValue({
+          ok: true,
+          code: "123456",
+          expires: new Date(),
+        });
+        vi.mocked(sendVerificationCodeEmail).mockResolvedValue({
+          ok: false,
+          error: "Resend caído",
+        });
+
+        const result = await login({ email: YACHAY_EMAIL, password: "password123" });
+
+        expect(result).toEqual({
+          verificationRequired: true,
+          success:
+            "Debes verificar tu correo. Hubo un error al enviar el correo. Por favor inténtalo de nuevo.",
+        });
+      });
+    });
   });
 
   describe("register", () => {
@@ -192,7 +265,8 @@ describe("actions/login - verificación de correo", () => {
       expect(result.error).toBeUndefined();
       expect(result).toEqual({
         verificationRequired: true,
-        message: 'Cuenta creada, pero no pudimos enviar el código. Usa "Reenviar código".',
+        message:
+          "Cuenta creada. Hubo un error al enviar el correo. Por favor inténtalo de nuevo.",
       });
     });
 
@@ -221,6 +295,32 @@ describe("actions/login - verificación de correo", () => {
         message: "Registro realizado con éxito. Te enviamos un código de 6 dígitos.",
       });
       expect(sendVerificationCodeEmail).toHaveBeenCalledWith(YACHAY_EMAIL, "123456", "Juan");
+    });
+
+    it("NO debería decir que envió un código cuando se agotó el cupo", async () => {
+      vi.mocked(db.user.findUnique).mockResolvedValue(null);
+      vi.mocked(resolveUserIdentity).mockResolvedValue({
+        universityId: "uni1",
+        username: "juan.perez",
+      });
+      vi.mocked(db.user.create).mockResolvedValue({} as any);
+      vi.mocked(issueVerificationCode).mockResolvedValue({
+        ok: false,
+        reason: "send_limit",
+      });
+
+      const result = await register({
+        firstname: "Juan",
+        lastname: "Perez",
+        email: YACHAY_EMAIL,
+        password: "password123",
+      });
+
+      expect(result).toEqual({
+        verificationRequired: true,
+        message: "Cuenta creada. Has solicitado demasiados códigos. Inténtalo más tarde.",
+      });
+      expect(sendVerificationCodeEmail).not.toHaveBeenCalled();
     });
 
     it('debería devolver "Email ya registrado" cuando el correo ya existe, sin llamar a create', async () => {

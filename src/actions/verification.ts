@@ -4,7 +4,12 @@ import * as z from "zod";
 import { revalidatePath } from "next/cache";
 import { VerificationCodeSchema } from "@/schemas";
 import { db } from "@/lib/db";
-import { issueVerificationCode, verifyVerificationCode } from "@/lib/verification-code";
+import {
+  VERIFICATION_SEND_FAILED_MESSAGE,
+  issueFailureMessage,
+  issueVerificationCode,
+  verifyVerificationCode,
+} from "@/lib/verification-code";
 import { sendVerificationCodeEmail } from "@/lib/mail";
 import {
   clearPendingVerificationEmail,
@@ -64,12 +69,7 @@ export const resendVerificationCode = async () => {
   const issued = await issueVerificationCode(email);
 
   if (!issued.ok) {
-    if (issued.reason === "cooldown") {
-      return {
-        error: `Espera ${issued.retryAfterSeconds} segundos antes de solicitar otro código.`,
-      };
-    }
-    return { error: "Has solicitado demasiados códigos. Inténtalo más tarde." };
+    return { error: issueFailureMessage(issued) };
   }
 
   // Refrescar la cookie junto con el código. Su maxAge (15 min) corre desde que
@@ -81,7 +81,7 @@ export const resendVerificationCode = async () => {
 
   const sent = await sendVerificationCodeEmail(email, issued.code, user.firstname || "Estudiante");
   if (!sent.ok) {
-    return { error: "Hubo un error al enviar el correo. Por favor inténtalo de nuevo." };
+    return { error: VERIFICATION_SEND_FAILED_MESSAGE };
   }
 
   return { success: "Te enviamos un nuevo código." };
