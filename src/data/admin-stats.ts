@@ -1,6 +1,11 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/admin";
+import {
+  SESSION_STATS_LABELS,
+  STORED_SESSION_STATUSES,
+  type SessionStatsKey,
+} from "@/lib/session-status";
 
 /**
  * Lecturas agregadas para el panel de estadísticas de admin (Unit 4).
@@ -337,16 +342,11 @@ export const getAveragePricePerDuration = async (): Promise<
 // Sesiones por estado
 // ---------------------------------------------------------------------------
 
-/** Los cuatro valores que la aplicación realmente escribe. Ver el comentario abajo. */
-const STORED_STATUS_ORDER = ["requested", "accepted", "rejected", "canceled"] as const;
-type StoredStatus = (typeof STORED_STATUS_ORDER)[number];
-
-const STORED_STATUS_LABELS: Record<StoredStatus, string> = {
-  requested: "Solicitadas",
-  accepted: "Aceptadas (por realizarse)",
-  rejected: "Rechazadas",
-  canceled: "Canceladas",
-};
+/**
+ * Los cuatro valores que la aplicación realmente escribe, en orden de presentación.
+ * Ver el comentario abajo. Las etiquetas viven en `src/lib/session-status.ts`.
+ */
+const STORED_STATUS_ORDER = STORED_SESSION_STATUSES;
 
 /**
  * Claves de presentación: los cuatro estados almacenados, más "completed" (derivado,
@@ -354,7 +354,7 @@ const STORED_STATUS_LABELS: Record<StoredStatus, string> = {
  * y no esté en `STORED_STATUS_ORDER`. Quien consuma esto (Unit 5) debe contemplar
  * "other" si hace un switch exhaustivo sobre `status`.
  */
-export type SessionStatusKey = StoredStatus | "completed" | "other";
+export type SessionStatusKey = SessionStatsKey;
 
 export type SessionsByStatusRow = {
   status: SessionStatusKey;
@@ -414,19 +414,23 @@ export const getSessionsByStatus = async (): Promise<SessionsByStatusRow[]> => {
     for (const status of STORED_STATUS_ORDER) {
       rows.push({
         status,
-        label: STORED_STATUS_LABELS[status],
+        label: SESSION_STATS_LABELS[status],
         sessions: status === "accepted" ? pendingAccepted : (counts.get(status) ?? 0),
       });
       // "completed" se intercala justo después de "accepted" para conservar el orden
       // de presentación previo: Solicitadas, Aceptadas, Completadas, Rechazadas,
       // Canceladas.
       if (status === "accepted") {
-        rows.push({ status: "completed", label: "Completadas", sessions: completed });
+        rows.push({
+          status: "completed",
+          label: SESSION_STATS_LABELS.completed,
+          sessions: completed,
+        });
       }
     }
 
     if (other > 0) {
-      rows.push({ status: "other", label: "Otras", sessions: other });
+      rows.push({ status: "other", label: SESSION_STATS_LABELS.other, sessions: other });
     }
 
     return rows;

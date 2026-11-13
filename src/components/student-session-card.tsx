@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn, capitalizeMonth } from "@/lib/utils";
 import { formatAppDate, formatAppTime } from "@/lib/app-time";
+import { getSessionStatusLabel } from "@/lib/session-status";
 
 import {
   Calendar,
@@ -76,7 +77,7 @@ export function StudentSessionCard({
               : ""
           )}
         >
-          {statusState.charAt(0).toUpperCase() + statusState.slice(1)}
+          {getSessionStatusLabel(statusState)}
         </Badge>
 
         <div className="flex items-center space-x-2">
