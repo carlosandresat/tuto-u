@@ -75,7 +75,11 @@ export function ProfilePricingForm({
 
   function onSubmit(data: z.infer<typeof UserPricingSchema>) {
     startTransition(async () => {
-      await updateUserPricing(data);
+      const result = await updateUserPricing(data);
+      if ("error" in result) {
+        toast({ variant: "destructive", title: result.error });
+        return;
+      }
       toast({
         title: "¡Se han actualizado los precios de tus tutorías!",
       });

@@ -8,241 +8,171 @@ import { auth } from "@/auth";
 import {
   UserPricingSchema,
   UserCoursesSchema,
-  UserAvailabilitySchema,
   UserBasicsSchema,
+  TutorAvailabilityEntriesSchema,
 } from "@/schemas";
 
-export const updateUserPricing = async (
-  data: z.infer<typeof UserPricingSchema>
-) => {
+type ActionResult = { success: string } | { error: string };
+
+const UNAUTHORIZED = { error: "Usuario NO AUTORIZADO" } as const;
+const INVALID_FIELDS = { error: "Campos inválidos" } as const;
+
+type PricingData = z.infer<typeof UserPricingSchema>;
+
+/** Duración del formulario → minutos y campo de precio que le corresponde. */
+const PRICING_DURATIONS: Record<string, { minutes: number; field: keyof PricingData }> = {
+  "0.5h": { minutes: 30, field: "priceHalfHour" },
+  "1h": { minutes: 60, field: "priceOneHour" },
+  "1.5h": { minutes: 90, field: "priceOneHalfHour" },
+  "2h": { minutes: 120, field: "priceTwoHours" },
+  "2.5h": { minutes: 150, field: "priceTwoHalfHours" },
+  "3h": { minutes: 180, field: "priceThreeHours" },
+};
+
+export const updateUserPricing = async (data: PricingData): Promise<ActionResult> => {
   const session = await auth();
 
   if (!session?.user?.id) {
-    return {error: "Usuario NO AUTORIZADO"};
+    return UNAUTHORIZED;
   }
   const currentUserId = session.user.id;
   const validatedFields = UserPricingSchema.safeParse(data);
 
   if (!validatedFields.success) {
-    return { error: "Campos inválidos" };
+    return INVALID_FIELDS;
   }
 
-  const {
-    durations,
-    priceHalfHour,
-    priceOneHour,
-    priceOneHalfHour,
-    priceTwoHours,
-    priceTwoHalfHours,
-    priceThreeHours,
-  } = validatedFields.data;
+  const prices = validatedFields.data;
+  const durations = Array.from(new Set(prices.durations));
+  const newPricing: { userId: string; duration: number; price: number }[] = [];
 
-  await db.userPricingConfiguration.deleteMany({
-    where: {
-      userId: currentUserId,
-    },
-  });
-
-  const newPricing = [];
-
-  if (durations.includes("0.5h")) {
-    if (!priceHalfHour) {
-      newPricing.push({
-        userId: currentUserId,
-        duration: 30,
-        price: 0,
-      });
-    } else {
-      newPricing.push({
-        userId: currentUserId,
-        duration: 30,
-        price: priceHalfHour,
-      });
+  for (const duration of durations) {
+    const config = PRICING_DURATIONS[duration];
+    if (!config) {
+      return INVALID_FIELDS;
     }
-  }
-  if (durations.includes("1h")) {
-    if (!priceOneHour) {
-      newPricing.push({
-        userId: currentUserId,
-        duration: 60,
-        price: 0,
-      });
-    } else {
-      newPricing.push({
-        userId: currentUserId,
-        duration: 60,
-        price: priceOneHour,
-      });
+    // Un precio vacío significa que la tutoría es gratuita.
+    const price = Number(prices[config.field] ?? 0);
+    if (!Number.isFinite(price) || price < 0) {
+      return { error: "Los precios no pueden ser negativos" };
     }
-  }
-  if (durations.includes("1.5h")) {
-    if (!priceOneHalfHour) {
-      newPricing.push({
-        userId: currentUserId,
-        duration: 90,
-        price: 0,
-      });
-    } else {
-      newPricing.push({
-        userId: currentUserId,
-        duration: 90,
-        price: priceOneHalfHour,
-      });
-    }
-  }
-  if (durations.includes("2h")) {
-    if (!priceTwoHours) {
-      newPricing.push({
-        userId: currentUserId,
-        duration: 120,
-        price: 0,
-      });
-    } else {
-      newPricing.push({
-        userId: currentUserId,
-        duration: 120,
-        price: priceTwoHours,
-      });
-    }
-  }
-  if (durations.includes("2.5h")) {
-    if (!priceTwoHalfHours) {
-      newPricing.push({
-        userId: currentUserId,
-        duration: 150,
-        price: 0,
-      });
-    } else {
-      newPricing.push({
-        userId: currentUserId,
-        duration: 150,
-        price: priceTwoHalfHours,
-      });
-    }
-  }
-  if (durations.includes("3h")) {
-    if (!priceThreeHours) {
-      newPricing.push({
-        userId: currentUserId,
-        duration: 180,
-        price: 0,
-      });
-    } else {
-      newPricing.push({
-        userId: currentUserId,
-        duration: 180,
-        price: priceThreeHours,
-      });
-    }
+    newPricing.push({ userId: currentUserId, duration: config.minutes, price });
   }
 
-  await db.userPricingConfiguration.createMany({
-    data: newPricing,
-  });
+  try {
+    await db.$transaction([
+      db.userPricingConfiguration.deleteMany({ where: { userId: currentUserId } }),
+      db.userPricingConfiguration.createMany({ data: newPricing }),
+    ]);
+  } catch (error) {
+    console.error(error);
+    return { error: "No se pudieron guardar los precios" };
+  }
 
   revalidatePath("/home/myprofile");
-
-  return { sucess: "Precios actualizados" };
+  return { success: "Precios actualizados" };
 };
 
 export const updateUserCourses = async (
   data: z.infer<typeof UserCoursesSchema>
-) => {
+): Promise<ActionResult> => {
   const session = await auth();
 
   if (!session?.user?.id) {
-      return { error: "Usuario NO AUTORIZADO"};
+    return UNAUTHORIZED;
   }
 
   const currentUserId = session.user.id;
   const validatedFields = UserCoursesSchema.safeParse(data);
 
   if (!validatedFields.success) {
-    return { error: "Campos inválidos" };
+    return INVALID_FIELDS;
   }
 
-  const { courses } = validatedFields.data;
-
-  const newTutorCourses = courses.map((courseId) => {
-    return { tutorId: currentUserId, courseId: courseId };
-  });
+  const courseIds = Array.from(new Set(validatedFields.data.courses));
+  if (courseIds.some((id) => !Number.isInteger(id) || id <= 0)) {
+    return INVALID_FIELDS;
+  }
 
   try {
-    await db.tutorCourse.deleteMany({
-      where: {
-        tutorId: currentUserId,
-      },
-    });
-    await db.tutorCourse.createMany({
-      data: newTutorCourses,
-    });
-    revalidatePath("/home/myprofile");
+    await db.$transaction([
+      db.tutorCourse.deleteMany({ where: { tutorId: currentUserId } }),
+      db.tutorCourse.createMany({
+        data: courseIds.map((courseId) => ({ tutorId: currentUserId, courseId })),
+      }),
+    ]);
   } catch (error) {
-    console.log(error);
-    return null;
+    console.error(error);
+    return { error: "No se pudieron guardar las asignaturas" };
   }
+
+  revalidatePath("/home/myprofile");
+  return { success: "Asignaturas actualizadas" };
 };
 
 export const updateUserAvailability = async (
-  entries: { dayOfWeek: number; timeSlot: number }[]
-) => {
+  entries: z.infer<typeof TutorAvailabilityEntriesSchema>
+): Promise<ActionResult> => {
   const session = await auth();
-  
+
   if (!session?.user?.id) {
-    return{ error: "Usuario NO AUTORIZADO"};
+    return UNAUTHORIZED;
   }
-  
+
   const currentUserId = session.user.id;
-  const newTutorCourses = entries.map((entry) => {
-    return { tutorId: currentUserId, dayOfWeek: entry.dayOfWeek, timeSlot: entry.timeSlot };
-  });
+  const validatedFields = TutorAvailabilityEntriesSchema.safeParse(entries);
+
+  if (!validatedFields.success) {
+    return INVALID_FIELDS;
+  }
 
   try {
-    await db.tutorAvailability.deleteMany({
-      where: {
-        tutorId: currentUserId,
-      },
-    });
-    await db.tutorAvailability.createMany({
-      data: newTutorCourses,
-    });
-    revalidatePath("/home/myprofile");
+    await db.$transaction([
+      db.tutorAvailability.deleteMany({ where: { tutorId: currentUserId } }),
+      db.tutorAvailability.createMany({
+        data: validatedFields.data.map(({ dayOfWeek, timeSlot }) => ({
+          tutorId: currentUserId,
+          dayOfWeek,
+          timeSlot,
+        })),
+      }),
+    ]);
   } catch (error) {
-    console.log(error);
-    return null;
+    console.error(error);
+    return { error: "No se pudo guardar el horario" };
   }
+
+  revalidatePath("/home/myprofile");
+  return { success: "Horario actualizado" };
 };
 
 export const updateUserDescription = async (
   data: z.infer<typeof UserBasicsSchema>
-) => {
+): Promise<ActionResult> => {
   const session = await auth();
 
   if (!session?.user?.id) {
-    return { error: "Usuario NO AUTORIZADO"};
+    return UNAUTHORIZED;
   }
   const currentUserId = session.user.id;
   const validatedFields = UserBasicsSchema.safeParse(data);
 
   if (!validatedFields.success) {
-    return { error: "Campos inválidos" };
+    return INVALID_FIELDS;
   }
 
   const { description, whatsapp } = validatedFields.data;
 
   try {
     await db.user.update({
-      where: {
-        id: currentUserId,
-      },
-      data: {
-        description: description,
-        whatsapp: whatsapp,
-      },
+      where: { id: currentUserId },
+      data: { description, whatsapp },
     });
-    revalidatePath("/home/myprofile");
   } catch (error) {
-    console.log(error);
-    return null;
+    console.error(error);
+    return { error: "No se pudo guardar tu información" };
   }
+
+  revalidatePath("/home/myprofile");
+  return { success: "Información actualizada" };
 };

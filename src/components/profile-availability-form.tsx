@@ -110,7 +110,11 @@ export function ProfileAvailabilityForm({
         });
       });
 
-      await updateUserAvailability(entries);
+      const result = await updateUserAvailability(entries);
+      if ("error" in result) {
+        toast({ variant: "destructive", title: result.error });
+        return;
+      }
       toast({
         title: "¡Se han actualizado tu horario disponible!",
       });

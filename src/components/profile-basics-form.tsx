@@ -42,7 +42,11 @@ export function ProfileBasicsForm({
 
   function onSubmit(data: z.infer<typeof UserBasicsSchema>) {
     startTransition(async () => {
-      await updateUserDescription(data);
+      const result = await updateUserDescription(data);
+      if ("error" in result) {
+        toast({ variant: "destructive", title: result.error });
+        return;
+      }
       toast({
         title: "¡Has actualizado tu información básica!",
       });

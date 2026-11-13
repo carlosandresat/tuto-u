@@ -32,7 +32,11 @@ export function ProfileCoursesForm({
 
   function onSubmit(data: z.infer<typeof UserCoursesSchema>) {
     startTransition(async () => {
-      updateUserCourses(data);
+      const result = await updateUserCourses(data);
+      if ("error" in result) {
+        toast({ variant: "destructive", title: result.error });
+        return;
+      }
       toast({
         title: "¡Se han actualizado tus asignaturas!",
       });
