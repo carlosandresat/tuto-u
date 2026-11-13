@@ -4,19 +4,11 @@ import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { IndividualSessionForm } from "@/components/individual-session-form";
 import { PageContainer } from "@/components/page-container";
-import { db } from "@/lib/db";
+import { getCourses } from "@/data/courses";
 
 export default async function Component() {
   const session = await auth();
-  const courses = await db.course.findMany({
-    select: {
-      id: true,
-      name: true,
-    },
-    orderBy: {
-      name: "asc",
-    },
-  });
+  const courses = await getCourses();
 
   return (
     <PageContainer size="2xl" clearNavbar={false} className="flex flex-col gap-6 md:min-h-screen">
