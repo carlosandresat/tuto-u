@@ -8,6 +8,11 @@ import {
 import { db } from "@/lib/db";
 import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
+import {
+  availabilityToFormValues,
+  formValuesToAvailability,
+  formatHourLabel,
+} from "@/components/profile-availability-form";
 
 vi.mock("@/lib/db", () => ({
   db: {
@@ -209,5 +214,70 @@ describe("Server Actions - user-configuration", () => {
       });
       expect(result).toEqual({ error: "No se pudo guardar tu información" });
     });
+  });
+});
+
+describe("Formulario de disponibilidad - hora de Ecuador", () => {
+  const timeOptions = ["8", "10", "12", "14", "16", "18", "20", "22"];
+  const dias = [0, 1, 2, 3, 4, 5, 6];
+
+  it("debería convertir un bloque de Ecuador a UTC al guardar", () => {
+    const values = availabilityToFormValues([]);
+    values.mondayAvailability = ["8"];
+    values.sundayAvailability = ["22"];
+    // Lunes 08:00 Ecuador = lunes 13:00 UTC; domingo 22:00 Ecuador = lunes 03:00 UTC.
+    expect(formValuesToAvailability(values)).toEqual([
+      { dayOfWeek: 1, timeSlot: 13 },
+      { dayOfWeek: 1, timeSlot: 3 },
+    ]);
+  });
+
+  it("debería mostrar un bloque UTC en el día y la hora de Ecuador", () => {
+    const values = availabilityToFormValues([{ dayOfWeek: 1, timeSlot: 3 }]);
+    expect(values.sundayAvailability).toEqual(["22"]);
+    expect(values.mondayAvailability).toEqual([]);
+  });
+
+  it("no debería mover ningún bloque al guardar y volver a cargar", () => {
+    const values = availabilityToFormValues([]);
+    const keys = Object.keys(values) as (keyof typeof values)[];
+    for (const key of keys) values[key] = [...timeOptions];
+
+    const guardado = formValuesToAvailability(values);
+    expect(guardado).toHaveLength(dias.length * timeOptions.length);
+
+    const recargado = availabilityToFormValues(guardado);
+    for (const key of keys) {
+      expect([...recargado[key]].sort()).toEqual([...timeOptions].sort());
+    }
+    // Y una segunda vuelta da exactamente los mismos bloques UTC.
+    expect(formValuesToAvailability(recargado).sort(
+      (a, b) => a.dayOfWeek * 24 + a.timeSlot - (b.dayOfWeek * 24 + b.timeSlot)
+    )).toEqual(guardado.sort(
+      (a, b) => a.dayOfWeek * 24 + a.timeSlot - (b.dayOfWeek * 24 + b.timeSlot)
+    ));
+  });
+
+  it("no debería depender del huso del navegador", () => {
+    const tzOriginal = process.env.TZ;
+    try {
+      process.env.TZ = "Europe/Madrid";
+      const values = availabilityToFormValues([]);
+      values.fridayAvailability = ["20"];
+      // Viernes 20:00 Ecuador = sábado 01:00 UTC, sin importar el huso del proceso.
+      expect(formValuesToAvailability(values)).toEqual([{ dayOfWeek: 6, timeSlot: 1 }]);
+    } finally {
+      process.env.TZ = tzOriginal;
+    }
+  });
+
+  it.each([
+    [0, "12am"],
+    [8, "8am"],
+    [12, "12pm"],
+    [14, "2pm"],
+    [22, "10pm"],
+  ])("debería rotular la hora %i como %s", (hour, label) => {
+    expect(formatHourLabel(hour)).toBe(label);
   });
 });

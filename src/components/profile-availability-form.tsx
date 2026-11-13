@@ -12,105 +12,83 @@ import { toast } from "@/components/ui/use-toast";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 import { UserAvailabilitySchema } from "@/schemas";
-import { objectMap } from "@/lib/utils";
 import { updateUserAvailability } from "@/actions/user-configuration";
+import {
+  APP_TIME_ZONE_LABEL,
+  appSlotToUtcSlot,
+  utcSlotToAppSlot,
+  type WeeklySlot,
+} from "@/lib/app-time";
+
+type AvailabilityFormValues = z.infer<typeof UserAvailabilitySchema>;
+
+/** Días en el orden en que se muestran; `dayOfWeek` es 0 = domingo. */
+const DAYS: { key: keyof AvailabilityFormValues; label: string; dayOfWeek: number }[] = [
+  { key: "mondayAvailability", label: "Lunes", dayOfWeek: 1 },
+  { key: "tuesdayAvailability", label: "Martes", dayOfWeek: 2 },
+  { key: "wednesdayAvailability", label: "Miércoles", dayOfWeek: 3 },
+  { key: "thursdayAvailability", label: "Jueves", dayOfWeek: 4 },
+  { key: "fridayAvailability", label: "Viernes", dayOfWeek: 5 },
+  { key: "saturdayAvailability", label: "Sábado", dayOfWeek: 6 },
+  { key: "sundayAvailability", label: "Domingo", dayOfWeek: 0 },
+];
+
+const emptyValues = (): AvailabilityFormValues => ({
+  mondayAvailability: [],
+  tuesdayAvailability: [],
+  wednesdayAvailability: [],
+  thursdayAvailability: [],
+  fridayAvailability: [],
+  saturdayAvailability: [],
+  sundayAvailability: [],
+});
+
+/** Bloques UTC guardados → horas de Ecuador por día, para el formulario. */
+export function availabilityToFormValues(slots: WeeklySlot[]): AvailabilityFormValues {
+  const values = emptyValues();
+  for (const slot of slots) {
+    const { dayOfWeek, timeSlot } = utcSlotToAppSlot(slot);
+    const day = DAYS.find((d) => d.dayOfWeek === dayOfWeek);
+    if (day) values[day.key].push(timeSlot.toString());
+  }
+  return values;
+}
+
+/** Horas de Ecuador por día → bloques UTC para guardar. */
+export function formValuesToAvailability(values: AvailabilityFormValues): WeeklySlot[] {
+  return DAYS.flatMap(({ key, dayOfWeek }) =>
+    (values[key] ?? []).map((hour) => appSlotToUtcSlot({ dayOfWeek, timeSlot: Number(hour) }))
+  );
+}
+
+/** "8am", "12pm", "10pm"… */
+export function formatHourLabel(hour: number): string {
+  const suffix = hour < 12 ? "am" : "pm";
+  const twelveHour = hour % 12 === 0 ? 12 : hour % 12;
+  return `${twelveHour}${suffix}`;
+}
 
 export function ProfileAvailabilityForm({
   timeOptions,
   initialAvailability,
 }: {
   timeOptions: string[];
-  initialAvailability: { dayOfWeek: number; timeSlot: number }[];
+  initialAvailability: WeeklySlot[];
 }) {
   const [isPending, startTransition] = useTransition();
 
-  const form = useForm<z.infer<typeof UserAvailabilitySchema>>({
+  const form = useForm<AvailabilityFormValues>({
     resolver: zodResolver(UserAvailabilitySchema),
-    defaultValues: {
-      mondayAvailability: [],
-      tuesdayAvailability: [],
-      wednesdayAvailability: [],
-      thursdayAvailability: [],
-      fridayAvailability: [],
-      saturdayAvailability: [],
-      sundayAvailability: [],
-    },
+    defaultValues: emptyValues(),
   });
 
   useEffect(() => {
-    const updateViews = () => {
-      const localDays: Record<string, string[]> = {
-        monday: [],
-        tuesday: [],
-        wednesday: [],
-        thursday: [],
-        friday: [],
-        saturday: [],
-        sunday: [],
-      };
-
-      initialAvailability.forEach((slot) => {
-        const base = new Date(Date.UTC(2026, 4, 31, 0, 0, 0)); // baseline Sunday (May 31, 2026)
-        base.setUTCDate(base.getUTCDate() + slot.dayOfWeek);
-        base.setUTCHours(slot.timeSlot, 0, 0, 0);
-
-        const localDayOfWeek = base.getDay();
-        const localHour = base.getHours();
-
-        const dayKeys = [
-          "sunday",
-          "monday",
-          "tuesday",
-          "wednesday",
-          "thursday",
-          "friday",
-          "saturday",
-        ];
-        localDays[dayKeys[localDayOfWeek]].push(localHour.toString());
-      });
-
-      form.setValue("mondayAvailability", localDays.monday);
-      form.setValue("tuesdayAvailability", localDays.tuesday);
-      form.setValue("wednesdayAvailability", localDays.wednesday);
-      form.setValue("thursdayAvailability", localDays.thursday);
-      form.setValue("fridayAvailability", localDays.friday);
-      form.setValue("saturdayAvailability", localDays.saturday);
-      form.setValue("sundayAvailability", localDays.sunday);
-    };
-
-    updateViews();
+    form.reset(availabilityToFormValues(initialAvailability));
   }, [initialAvailability, form]);
 
-  function onSubmit(data: z.infer<typeof UserAvailabilitySchema>) {
+  function onSubmit(data: AvailabilityFormValues) {
     startTransition(async () => {
-      const entries: { dayOfWeek: number; timeSlot: number }[] = [];
-
-      const localDays = [
-        { key: "sundayAvailability", localDay: 0 },
-        { key: "mondayAvailability", localDay: 1 },
-        { key: "tuesdayAvailability", localDay: 2 },
-        { key: "wednesdayAvailability", localDay: 3 },
-        { key: "thursdayAvailability", localDay: 4 },
-        { key: "fridayAvailability", localDay: 5 },
-        { key: "saturdayAvailability", localDay: 6 },
-      ] as const;
-
-      localDays.forEach(({ key, localDay }) => {
-        const hours = data[key] || [];
-        hours.forEach((hourStr) => {
-          const localHour = Number(hourStr);
-          const base = new Date(2026, 4, 31, 0, 0, 0); // baseline Sunday local
-          base.setDate(base.getDate() + localDay);
-          base.setHours(localHour, 0, 0, 0);
-
-          entries.push({
-            dayOfWeek: base.getUTCDay(),
-            timeSlot: base.getUTCHours(),
-          });
-        });
-      });
-
-      const result = await updateUserAvailability(entries);
+      const result = await updateUserAvailability(formValuesToAvailability(data));
       if ("error" in result) {
         toast({ variant: "destructive", title: result.error });
         return;
@@ -124,312 +102,44 @@ export function ProfileAvailabilityForm({
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="w-full flex flex-col gap-6">
-        <h3 className="scroll-m-20 text-xl font-semibold tracking-tight">
-          Lunes
-        </h3>
-        <FormField
-          control={form.control}
-          name="mondayAvailability"
-          render={({ field }) => (
-            <FormItem>
-              <FormControl>
-                <ToggleGroup
-                  type="multiple"
-                  variant="outline"
-                  value={field.value}
-                  onValueChange={field.onChange}
-                  className="grid-cols-3 md:grid-cols-3"
-                >
-                  {timeOptions.map((hour, index) => (
-                    <ToggleGroupItem
-                      value={hour.toString()}
-                      key={index}
-                      aria-label={
-                        Number(hour) <= 12
-                          ? `Toggle ${hour}am`
-                          : `Toggle ${Number(hour) % 12}pm`
-                      }
+        <p className="text-sm text-muted-foreground">{APP_TIME_ZONE_LABEL}</p>
+        {DAYS.map((day) => (
+          <div key={day.key} className="flex flex-col gap-6">
+            <h3 className="scroll-m-20 text-xl font-semibold tracking-tight">
+              {day.label}
+            </h3>
+            <FormField
+              control={form.control}
+              name={day.key}
+              render={({ field }) => (
+                <FormItem>
+                  <FormControl>
+                    <ToggleGroup
+                      type="multiple"
+                      variant="outline"
+                      value={field.value}
+                      onValueChange={field.onChange}
+                      className="grid-cols-3 md:grid-cols-3"
                     >
-                      {Number(hour) <= 12
-                        ? `${hour}am`
-                        : `${Number(hour) % 12}pm`}
-                    </ToggleGroupItem>
-                  ))}
-                </ToggleGroup>
-              </FormControl>
-            </FormItem>
-          )}
-        />
-        <h3 className="scroll-m-20 text-xl font-semibold tracking-tight">
-          Martes
-        </h3>
-        <FormField
-          control={form.control}
-          name="tuesdayAvailability"
-          render={({ field }) => (
-            <FormItem>
-              <FormControl>
-                <ToggleGroup
-                  type="multiple"
-                  variant="outline"
-                  value={field.value}
-                  onValueChange={field.onChange}
-                  className="grid-cols-3 md:grid-cols-3"
-                >
-                  <ToggleGroupItem value="8" key="8" aria-label="Toggle 8am">
-                    8am
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="10" key="10" aria-label="Toggle 10am">
-                    10am
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="12" key="12" aria-label="Toggle 12pm">
-                    12pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="14" key="14" aria-label="Toggle 2pm">
-                    2pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="16" key="16" aria-label="Toggle 4pm">
-                    4pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="18" key="18" aria-label="Toggle 6pm">
-                    6pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="20" key="20" aria-label="Toggle 8pm">
-                    8pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="22" key="22" aria-label="Toggle 10pm">
-                    10pm
-                  </ToggleGroupItem>
-                </ToggleGroup>
-              </FormControl>
-            </FormItem>
-          )}
-        />
-        <h3 className="scroll-m-20 text-xl font-semibold tracking-tight">
-          Miércoles
-        </h3>
-        <FormField
-          control={form.control}
-          name="wednesdayAvailability"
-          render={({ field }) => (
-            <FormItem>
-              <FormControl>
-                <ToggleGroup
-                  type="multiple"
-                  variant="outline"
-                  value={field.value}
-                  onValueChange={field.onChange}
-                  className="grid-cols-3 md:grid-cols-3"
-                >
-                  <ToggleGroupItem value="8" key="8" aria-label="Toggle 8am">
-                    8am
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="10" key="10" aria-label="Toggle 10am">
-                    10am
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="12" key="12" aria-label="Toggle 12pm">
-                    12pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="14" key="14" aria-label="Toggle 2pm">
-                    2pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="16" key="16" aria-label="Toggle 4pm">
-                    4pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="18" key="18" aria-label="Toggle 6pm">
-                    6pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="20" key="20" aria-label="Toggle 8pm">
-                    8pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="22" key="22" aria-label="Toggle 10pm">
-                    10pm
-                  </ToggleGroupItem>
-                </ToggleGroup>
-              </FormControl>
-            </FormItem>
-          )}
-        />
-        <h3 className="scroll-m-20 text-xl font-semibold tracking-tight">
-          Jueves
-        </h3>
-        <FormField
-          control={form.control}
-          name="thursdayAvailability"
-          render={({ field }) => (
-            <FormItem>
-              <FormControl>
-                <ToggleGroup
-                  type="multiple"
-                  variant="outline"
-                  value={field.value}
-                  onValueChange={field.onChange}
-                  className="grid-cols-3 md:grid-cols-3"
-                >
-                  <ToggleGroupItem value="8" key="8" aria-label="Toggle 8am">
-                    8am
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="10" key="10" aria-label="Toggle 10am">
-                    10am
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="12" key="12" aria-label="Toggle 12pm">
-                    12pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="14" key="14" aria-label="Toggle 2pm">
-                    2pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="16" key="16" aria-label="Toggle 4pm">
-                    4pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="18" key="18" aria-label="Toggle 6pm">
-                    6pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="20" key="20" aria-label="Toggle 8pm">
-                    8pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="22" key="22" aria-label="Toggle 10pm">
-                    10pm
-                  </ToggleGroupItem>
-                </ToggleGroup>
-              </FormControl>
-            </FormItem>
-          )}
-        />
-        <h3 className="scroll-m-20 text-xl font-semibold tracking-tight">
-          Viernes
-        </h3>
-        <FormField
-          control={form.control}
-          name="fridayAvailability"
-          render={({ field }) => (
-            <FormItem>
-              <FormControl>
-                <ToggleGroup
-                  type="multiple"
-                  variant="outline"
-                  value={field.value}
-                  onValueChange={field.onChange}
-                  className="grid-cols-3 md:grid-cols-3"
-                >
-                  <ToggleGroupItem value="8" key="8" aria-label="Toggle 8am">
-                    8am
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="10" key="10" aria-label="Toggle 10am">
-                    10am
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="12" key="12" aria-label="Toggle 12pm">
-                    12pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="14" key="14" aria-label="Toggle 2pm">
-                    2pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="16" key="16" aria-label="Toggle 4pm">
-                    4pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="18" key="18" aria-label="Toggle 6pm">
-                    6pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="20" key="20" aria-label="Toggle 8pm">
-                    8pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="22" key="22" aria-label="Toggle 10pm">
-                    10pm
-                  </ToggleGroupItem>
-                </ToggleGroup>
-              </FormControl>
-            </FormItem>
-          )}
-        />
-        <h3 className="scroll-m-20 text-xl font-semibold tracking-tight">
-          Sábado
-        </h3>
-        <FormField
-          control={form.control}
-          name="saturdayAvailability"
-          render={({ field }) => (
-            <FormItem>
-              <FormControl>
-                <ToggleGroup
-                  type="multiple"
-                  variant="outline"
-                  value={field.value}
-                  onValueChange={field.onChange}
-                  className="grid-cols-3 md:grid-cols-3"
-                >
-                  <ToggleGroupItem value="8" key="8" aria-label="Toggle 8am">
-                    8am
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="10" key="10" aria-label="Toggle 10am">
-                    10am
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="12" key="12" aria-label="Toggle 12pm">
-                    12pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="14" key="14" aria-label="Toggle 2pm">
-                    2pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="16" key="16" aria-label="Toggle 4pm">
-                    4pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="18" key="18" aria-label="Toggle 6pm">
-                    6pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="20" key="20" aria-label="Toggle 8pm">
-                    8pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="22" key="22" aria-label="Toggle 10pm">
-                    10pm
-                  </ToggleGroupItem>
-                </ToggleGroup>
-              </FormControl>
-            </FormItem>
-          )}
-        />
-        <h3 className="scroll-m-20 text-xl font-semibold tracking-tight">
-          Domingo
-        </h3>
-        <FormField
-          control={form.control}
-          name="sundayAvailability"
-          render={({ field }) => (
-            <FormItem>
-              <FormControl>
-                <ToggleGroup
-                  type="multiple"
-                  variant="outline"
-                  value={field.value}
-                  onValueChange={field.onChange}
-                  className="grid-cols-3 md:grid-cols-3"
-                >
-                  <ToggleGroupItem value="8" key="8" aria-label="Toggle 8am">
-                    8am
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="10" key="10" aria-label="Toggle 10am">
-                    10am
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="12" key="12" aria-label="Toggle 12pm">
-                    12pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="14" key="14" aria-label="Toggle 2pm">
-                    2pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="16" key="16" aria-label="Toggle 4pm">
-                    4pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="18" key="18" aria-label="Toggle 6pm">
-                    6pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="20" key="20" aria-label="Toggle 8pm">
-                    8pm
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="22" key="22" aria-label="Toggle 10pm">
-                    10pm
-                  </ToggleGroupItem>
-                </ToggleGroup>
-              </FormControl>
-            </FormItem>
-          )}
-        />
+                      {timeOptions.map((hour) => {
+                        const label = formatHourLabel(Number(hour));
+                        return (
+                          <ToggleGroupItem
+                            value={hour}
+                            key={hour}
+                            aria-label={`${day.label} ${label}`}
+                          >
+                            {label}
+                          </ToggleGroupItem>
+                        );
+                      })}
+                    </ToggleGroup>
+                  </FormControl>
+                </FormItem>
+              )}
+            />
+          </div>
+        ))}
 
         <Button type="submit" disabled={isPending} className="w-full sm:w-auto">
           Guardar
