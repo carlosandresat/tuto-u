@@ -3,8 +3,26 @@
 import { db } from "@/lib/db";
 import { auth } from "@/auth";
 import { getActiveMentorIds } from "@/lib/mentors";
+import type { Prisma } from "@/generated/prisma/client";
 
 const filterDate = new Date("2024-08-15");
+
+/**
+ * Sesiones que cuentan para el promedio público: aceptadas, que ya
+ * ocurrieron y sin ningún reporte (D1). Una nota en una sesión cancelada o
+ * futura no es real, y un reporte deja la nota del reportante en 0, así que
+ * ninguna de las dos debe mover el promedio.
+ */
+const countedSessionWhere = (
+  ratingField: "studentRating" | "tutorRating"
+): Prisma.IndividualSessionWhereInput => ({
+  ...(ratingField === "studentRating"
+    ? { studentRating: { not: null } }
+    : { tutorRating: { not: null } }),
+  status: "accepted",
+  sessionDateTime: { gte: filterDate, lt: new Date() },
+  reports: { none: {} },
+});
 
 export const getRatedTutors = async () => {
   const session = await auth();
@@ -16,14 +34,7 @@ export const getRatedTutors = async () => {
       where: {
         tutorSessions: {
           // Assuming `tutorSessions` is the relation name in the User model for sessions where the user is a tutor
-          some: {
-            studentRating: {
-              not: null,
-            },
-            sessionDateTime: {
-              gte: filterDate,
-            },
-          },
+          some: countedSessionWhere("studentRating"),
         },
       },
       select: {
@@ -32,14 +43,7 @@ export const getRatedTutors = async () => {
         lastname: true,
         image: true, // Assuming this is the field for the tutor's picture URL
         tutorSessions: {
-          where: {
-            studentRating: {
-              not: null,
-            },
-            sessionDateTime: {
-              gte: filterDate,
-            },
-          },
+          where: countedSessionWhere("studentRating"),
           select: {
             studentRating: true,
           },
@@ -80,14 +84,7 @@ export const getRatedStudents = async () => {
       where: {
         studentSessions: {
           // Assuming `tutorSessions` is the relation name in the User model for sessions where the user is a tutor
-          some: {
-            tutorRating: {
-              not: null,
-            },
-            sessionDateTime: {
-              gte: filterDate,
-            },
-          },
+          some: countedSessionWhere("tutorRating"),
         },
       },
       select: {
@@ -96,14 +93,7 @@ export const getRatedStudents = async () => {
         lastname: true,
         image: true, // Assuming this is the field for the tutor's picture URL
         studentSessions: {
-          where: {
-            tutorRating: {
-              not: null,
-            },
-            sessionDateTime: {
-              gte: filterDate,
-            },
-          },
+          where: countedSessionWhere("tutorRating"),
           select: {
             tutorRating: true,
           },
