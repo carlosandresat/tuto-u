@@ -178,13 +178,17 @@ export function IndividualSessionForm({
             title: "Logro obtenido",
             description: res.message,
           });
+        } else if (res.error_message) {
+          toast({ title: "Error", description: res.error_message });
         }
       } else {
         const res = await requestIndividualSession(formattedData);
-        if (res.error_message) {
+        // `error`: sin sesión activa; `error_message`: validación o reglas del servidor.
+        const errorMessage = res?.error_message ?? res?.error;
+        if (errorMessage) {
           toast({
             title: "Error",
-            description: res.error_message,
+            description: errorMessage,
           });
         }
       }

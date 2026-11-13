@@ -84,7 +84,6 @@ describe("Server Actions - session-request", () => {
 
       expect(result).toEqual({
         error_message: "Hubo un error en el sistema. Contacta con los administradores por favor",
-        error: mockError,
       });
     });
   });

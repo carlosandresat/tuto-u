@@ -105,7 +105,9 @@ export const requestIndividualSession = async (data: {
   const validatedFields = IndividualSessionActionSchema.safeParse(data);
 
   if (!validatedFields.success) {
-    return { error_message: "Campos Inválidos"};
+    return {
+      error_message: validatedFields.error.issues[0]?.message ?? "Campos Inválidos",
+    };
   }
 
   const { tutorId, courseId, sessionDateTime, duration, place, online,
@@ -165,30 +167,36 @@ export const requestIndividualSession = async (data: {
         price: pricing.price,
          status: "requested" },
     });
-    const res = await db.user.findUnique({
-      where: {
-        id: tutorId,
-      },
-      select: {
-        email: true,
-        firstname: true,
-      },
-    });
-    if (res?.email) {
-      await newSessionTutorNotificationEmail(
-        res.email,
-        res.firstname,
-        topic,
-        sessionDateTime
-      );
-    }
   } catch (error) {
+    console.error("Failed to create individual session:", error);
     return {
       error_message:
         "Hubo un error en el sistema. Contacta con los administradores por favor",
-      error,
     };
   }
+
+  // La sesión ya existe: si el aviso al tutor falla, se registra y la solicitud
+  // se confirma igual (el tutor la verá en su panel).
+  try {
+    const tutor = await db.user.findUnique({
+      where: { id: tutorId },
+      select: { email: true, firstname: true },
+    });
+    if (tutor?.email) {
+      const sent = await newSessionTutorNotificationEmail(
+        tutor.email,
+        tutor.firstname,
+        topic,
+        sessionDateTime
+      );
+      if (!sent.ok) {
+        console.error("Tutor notification email was not sent:", sent.error);
+      }
+    }
+  } catch (error) {
+    console.error("Failed to notify tutor of new session:", error);
+  }
+
   revalidatePath("/home");
   redirect("/home");
 };
@@ -223,10 +231,10 @@ export const addNarcissismAchievement = async () => {
       };
     }
   } catch (error) {
+    console.error("Failed to grant narcissism achievement:", error);
     return {
       error_message:
         "Hubo un error en el sistema. Contacta con los administradores por favor",
-      error,
     };
   }
 };

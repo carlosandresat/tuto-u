@@ -2,6 +2,8 @@ import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import { db } from "@/lib/db";
 import { auth } from "@/auth";
 import { resolveSessionPrice, getActiveMentorIds } from "@/lib/mentors";
+import { newSessionTutorNotificationEmail } from "@/lib/mail";
+import { redirect } from "next/navigation";
 import { isSlotDeclared, slotCandidates } from "@/lib/tutor-availability";
 import { getAvailableTutors, requestIndividualSession } from "@/actions/session-request";
 
@@ -98,10 +100,12 @@ describe("Server Actions - requestIndividualSession", () => {
     vi.mocked(db.individualSession.findFirst).mockResolvedValue(null);
     vi.mocked(resolveSessionPrice).mockResolvedValue({ price: 5 } as any);
     vi.mocked(db.user.findUnique).mockResolvedValue(null);
+    vi.mocked(newSessionTutorNotificationEmail).mockResolvedValue({ ok: true });
   });
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it("debería rechazar una solicitud sin sesión activa", async () => {
@@ -164,6 +168,60 @@ describe("Server Actions - requestIndividualSession", () => {
       error_message: "Ya tienes una solicitud con este tutor para ese mismo horario",
     });
     expect(db.individualSession.create).not.toHaveBeenCalled();
+  });
+
+  it("debería devolver el mensaje del primer error de validación", async () => {
+    const result = await request({ topic: "x".repeat(101) });
+
+    expect(result).toEqual({ error_message: "Máximo 100 caracteres" });
+    expect(db.individualSession.create).not.toHaveBeenCalled();
+  });
+
+  it("no debería devolver el objeto de error si falla la base", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(db.individualSession.create).mockRejectedValue(new Error("connection lost"));
+
+    const result = await request();
+
+    expect(result).toEqual({
+      error_message: "Hubo un error en el sistema. Contacta con los administradores por favor",
+    });
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it("debería confirmar la solicitud aunque el correo al tutor no se envíe", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(db.user.findUnique).mockResolvedValue({
+      email: "tutor@yachaytech.edu.ec",
+      firstname: "Ana",
+    } as any);
+    vi.mocked(newSessionTutorNotificationEmail).mockResolvedValue({
+      ok: false,
+      error: "quota exceeded",
+    });
+
+    const result = await request();
+
+    expect(db.individualSession.create).toHaveBeenCalled();
+    expect(newSessionTutorNotificationEmail).toHaveBeenCalledWith(
+      "tutor@yachaytech.edu.ec",
+      "Ana",
+      "Integrales por partes",
+      SESSION_AT
+    );
+    expect(consoleError).toHaveBeenCalled();
+    expect(result).toBeUndefined();
+    expect(redirect).toHaveBeenCalledWith("/home");
+  });
+
+  it("debería confirmar la solicitud aunque el correo al tutor lance", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(db.user.findUnique).mockRejectedValue(new Error("timeout"));
+
+    const result = await request();
+
+    expect(result).toBeUndefined();
+    expect(redirect).toHaveBeenCalledWith("/home");
   });
 
   it("debería crear la sesión cuando todo cuadra, con el estudiante de la sesión", async () => {
