@@ -7,7 +7,11 @@ import {
   sessionResponseNotificationEmail,
   sessionCancelNotificationEmail,
 } from "@/lib/mail";
-import { SessionIdSchema } from "@/schemas";
+import {
+  RateSessionActionSchema,
+  SessionIdSchema,
+  SessionReportSchema,
+} from "@/schemas";
 
 /**
  * Respuesta de las acciones del ciclo de vida de una sesión. No lanzan: el
@@ -197,138 +201,177 @@ export const rejectSession = async (
   sessionId: number
 ): Promise<SessionActionResult> => respondToSession(sessionId, "rejected");
 
+const firstIssue = (error: { issues: { message: string }[] }) =>
+  error.issues[0]?.message ?? "Datos inválidos.";
+
+/**
+ * Calificar. Solo una sesión aceptada que ya ocurrió, y una sola vez por
+ * parte (D6): la condición `<rol>Rating: null` va en el mismo `updateMany`,
+ * así que un doble envío o un reporte previo (nota 0) no la pisan.
+ *
+ * El rol sale de la propia sesión, nunca del cliente.
+ */
 export const rateSession = async (
   sessionId: number,
-  role: string,
   rate: number,
   comment: string | undefined
-): Promise<string> => {
+): Promise<SessionActionResult> => {
   const session = await auth();
   if (!session?.user?.id) {
-    throw new Error("You must be signed in to perform this action");
+    return { error: UNAUTHORIZED_ERROR };
   }
   const currentUserId = session.user.id;
-  const existingSession = await db.individualSession.findUnique({
-    where: {
-      id: sessionId},
-  });
 
-  if (!existingSession) {
-    throw new Error ("Sesión no encontrada");
+  const parsed = RateSessionActionSchema.safeParse({ sessionId, rate, comment });
+  if (!parsed.success) {
+    return { error: firstIssue(parsed.error) };
   }
+  const { sessionId: id, rate: rating, comment: text } = parsed.data;
 
-  if (
-    existingSession.studentId !== currentUserId &&
-    existingSession.tutorId !== currentUserId
-  ){
-    throw new Error ("No tienes permiso para calificar esta sesión")
-  }
   try {
-    if (existingSession.studentId === currentUserId) {
-      await db.individualSession.update({
-        where: {
-          id: sessionId,
-        },
-        data: {
-          studentRating: rate,
-          studentComment: comment,
-        },
-      });
-    }
-    if (existingSession.tutorId === currentUserId) {
-      await db.individualSession.update({
-        where: {
-          id: sessionId,
-        },
-        data: {
-          tutorRating: rate,
-          tutorComment: comment,
-        },
-      });
-    }
-    const achievementExists = await db.userAchievement.findFirst({
-      where: {
-        userId: session.user.id,
-        achievementId: 11,
-      },
+    const existingSession = await db.individualSession.findUnique({
+      where: { id },
+      select: { studentId: true, tutorId: true },
     });
 
-    // If it's the first time, add an achievement
-    if (!achievementExists) {
-      await db.userAchievement.create({
-        data: {
-          userId: session.user.id,
-          achievementId: 11,
-        },
-      });
+    if (!existingSession) {
+      return { error: NOT_FOUND_ERROR };
     }
-    return `Session has been successfully rated.`;
+
+    const isStudent = existingSession.studentId === currentUserId;
+    const isTutor = existingSession.tutorId === currentUserId;
+    if (!isStudent && !isTutor) {
+      return { error: "No tienes permiso para calificar esta sesión." };
+    }
+
+    const { count } = await db.individualSession.updateMany({
+      where: {
+        id,
+        status: "accepted",
+        sessionDateTime: { lt: new Date() },
+        ...(isStudent
+          ? { studentId: currentUserId, studentRating: null }
+          : { tutorId: currentUserId, tutorRating: null }),
+      },
+      data: isStudent
+        ? { studentRating: rating, studentComment: text }
+        : { tutorRating: rating, tutorComment: text },
+    });
+
+    if (count === 0) {
+      return {
+        error: "Esta sesión ya fue calificada o todavía no se puede calificar.",
+      };
+    }
   } catch (error) {
     console.error("Failed to rate the session:", error);
-    throw new Error(
-      "Unable to rate the session. Please make sure the session ID is correct."
-    );
+    return { error: "No se pudo calificar la sesión. Inténtalo de nuevo." };
   }
+
+  // El logro es un extra: si falla, la calificación ya quedó guardada.
+  try {
+    const achievementExists = await db.userAchievement.findFirst({
+      where: { userId: currentUserId, achievementId: 11 },
+    });
+    if (!achievementExists) {
+      await db.userAchievement.create({
+        data: { userId: currentUserId, achievementId: 11 },
+      });
+    }
+  } catch (error) {
+    console.error("Failed to grant the rating achievement:", error);
+  }
+
+  revalidatePath("/home");
+  return { success: "¡Gracias por calificar la tutoría!" };
 };
 
+/** Motivo de negocio para abortar la transacción del reporte. */
+class ReportRejected extends Error {}
+
+/**
+ * Reportar. Solo una sesión aceptada que ya ocurrió, una vez por parte. El
+ * reporte se guarda y la nota propia queda en 0 ("REPORTED SESSION"), lo que
+ * además impide calificar después. Los reportes no cuentan en el promedio
+ * público (D1, ver `rating-data.ts`).
+ */
 export const reportSession = async (
   sessionId: number,
   description: string
-): Promise<string> => {
+): Promise<SessionActionResult> => {
   const session = await auth();
   if (!session?.user?.id) {
-    throw new Error("You must be signed in to perform this action");
+    return { error: UNAUTHORIZED_ERROR };
   }
   const currentUserId = session.user.id;
-  const existingSession = await db.individualSession.findUnique({
-    where: {
-      id: sessionId    },
-  });
 
-  if (!existingSession) {
-    throw new Error ("Sesión no encontrada")
+  const parsedId = SessionIdSchema.safeParse(sessionId);
+  if (!parsedId.success) {
+    return { error: INVALID_SESSION_ERROR };
+  }
+  const id = parsedId.data;
+
+  const parsed = SessionReportSchema.safeParse({ description });
+  if (!parsed.success) {
+    return { error: firstIssue(parsed.error) };
   }
 
-  if (
-    existingSession.studentId !== currentUserId &&
-    existingSession.tutorId !== currentUserId
-  ){
-    throw new Error ("No tienes permiso para reportar esta sesión")
-  }
   try {
-    // Update the session with a zero rating and a REPORTED SESSION comment based on the user's role
-    const updatedSessionData =
-      currentUserId === existingSession.studentId
-        ? {
-            studentRating: 0,
-            studentComment: "REPORTED SESSION",
-          }
-        : {
-            tutorRating: 0,
-            tutorComment: "REPORTED SESSION",
-          };
-
-    await db.individualSession.update({
-      where: {
-        id: sessionId,
-      },
-      data: updatedSessionData,
+    const existingSession = await db.individualSession.findUnique({
+      where: { id },
+      select: { studentId: true, tutorId: true },
     });
 
-    // Create a new report entry
-    await db.sessionReport.create({
-      data: {
-        sessionId: sessionId,
-        reporterId: session.user.id,
-        description: description,
-      },
-    });
+    if (!existingSession) {
+      return { error: NOT_FOUND_ERROR };
+    }
 
-    return `Session has been successfully reported and the related report has been recorded.`;
+    const isStudent = existingSession.studentId === currentUserId;
+    const isTutor = existingSession.tutorId === currentUserId;
+    if (!isStudent && !isTutor) {
+      return { error: "No tienes permiso para reportar esta sesión." };
+    }
+
+    await db.$transaction(async (tx) => {
+      const previousReport = await tx.sessionReport.findFirst({
+        where: { sessionId: id, reporterId: currentUserId },
+        select: { id: true },
+      });
+      if (previousReport) {
+        throw new ReportRejected("Ya reportaste esta sesión.");
+      }
+
+      const { count } = await tx.individualSession.updateMany({
+        where: {
+          id,
+          status: "accepted",
+          sessionDateTime: { lt: new Date() },
+          ...(isStudent ? { studentId: currentUserId } : { tutorId: currentUserId }),
+        },
+        data: isStudent
+          ? { studentRating: 0, studentComment: "REPORTED SESSION" }
+          : { tutorRating: 0, tutorComment: "REPORTED SESSION" },
+      });
+      if (count === 0) {
+        throw new ReportRejected("Solo puedes reportar una tutoría que ya ocurrió.");
+      }
+
+      await tx.sessionReport.create({
+        data: {
+          sessionId: id,
+          reporterId: currentUserId,
+          description: parsed.data.description,
+        },
+      });
+    });
   } catch (error) {
+    if (error instanceof ReportRejected) {
+      return { error: error.message };
+    }
     console.error("Failed to report the session:", error);
-    throw new Error(
-      "Unable to report the session. Please make sure the session ID is correct."
-    );
+    return { error: "No se pudo reportar la sesión. Inténtalo de nuevo." };
   }
+
+  revalidatePath("/home");
+  return { success: "Recibimos tu reporte." };
 };

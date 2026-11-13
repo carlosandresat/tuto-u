@@ -17,12 +17,13 @@ import { cn } from "@/lib/utils";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { z } from "zod";
 import { rateSession } from "@/actions/sessions-data";
 import { StarHalf, Star } from "lucide-react";
 
 import { RateSessionSchema } from "@/schemas";
+import { FormError } from "@/components/form-error";
 
 export function RateForm({
   role,
@@ -32,6 +33,7 @@ export function RateForm({
   sessionId: number;
 }) {
   const [isPending, startTransition] = useTransition();
+  const [error, setError] = useState<string | undefined>();
 
   const form = useForm<z.infer<typeof RateSessionSchema>>({
     resolver: zodResolver(RateSessionSchema),
@@ -42,7 +44,12 @@ export function RateForm({
 
   function onSubmit(data: z.infer<typeof RateSessionSchema>) {
     startTransition(async () => {
-      await rateSession(sessionId, role, data.rate, data.comment);
+      setError(undefined);
+      const res = await rateSession(sessionId, data.rate, data.comment);
+      if ("error" in res) {
+        setError(res.error);
+        return;
+      }
       window.location.reload();
     });
   }
@@ -118,12 +125,13 @@ export function RateForm({
                   {...field}
                 />
               </FormControl>
-              <FormDescription>Max. 50 caracteres</FormDescription>
+              <FormDescription>Máx. 80 caracteres</FormDescription>
               <FormMessage />
             </FormItem>
           )}
         />
 
+        <FormError message={error} />
         <Button type="submit" disabled={isPending} className="w-full sm:w-auto">
           Calificar
         </Button>

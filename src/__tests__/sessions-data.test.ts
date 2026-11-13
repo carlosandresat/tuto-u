@@ -8,7 +8,9 @@ import {
 import {
   acceptSession,
   cancelSession,
+  rateSession,
   rejectSession,
+  reportSession,
 } from "@/actions/sessions-data";
 
 vi.mock("@/lib/db", () => ({
@@ -51,6 +53,8 @@ const buildSession = (overrides: Record<string, unknown> = {}) => ({
   topic: "Integrales",
   status: "requested",
   sessionDateTime: new Date(Date.now() + 24 * HOUR),
+  studentRating: null as number | null,
+  tutorRating: null as number | null,
   tutor: { firstname: "Tito", lastname: "Tutor", email: "tito@yachaytech.edu.ec" },
   student: { firstname: "Ana", lastname: "Alumna", email: "ana@yachaytech.edu.ec" },
   ...overrides,
@@ -77,7 +81,9 @@ const mockUpdateManyAgainst = (row: ReturnType<typeof buildSession>) => {
       (where.sessionDateTime?.gt === undefined ||
         row.sessionDateTime > where.sessionDateTime.gt) &&
       (where.sessionDateTime?.lt === undefined ||
-        row.sessionDateTime < where.sessionDateTime.lt);
+        row.sessionDateTime < where.sessionDateTime.lt) &&
+      (!("studentRating" in where) || where.studentRating === row.studentRating) &&
+      (!("tutorRating" in where) || where.tutorRating === row.tutorRating);
     return { count: matches ? 1 : 0 };
   }) as any);
 };
@@ -271,6 +277,186 @@ describe("Acciones de ciclo de vida de la sesión", () => {
 
       expect(result).toEqual({ error: "No tienes permiso de cancelar esta sesión." });
       expect(db.individualSession.updateMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("rateSession", () => {
+    const pastAccepted = () =>
+      buildSession({ status: "accepted", sessionDateTime: new Date(Date.now() - 2 * HOUR) });
+
+    it("debería guardar la nota del estudiante en una sesión aceptada pasada", async () => {
+      signInAs(STUDENT);
+      const row = pastAccepted();
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      mockUpdateManyAgainst(row);
+      vi.mocked(db.userAchievement.findFirst).mockResolvedValue(null);
+
+      const result = await rateSession(7, 4.5, "Muy claro");
+
+      expect(result).toEqual({ success: "¡Gracias por calificar la tutoría!" });
+      expect(db.individualSession.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { studentRating: 4.5, studentComment: "Muy claro" },
+        })
+      );
+      expect(db.userAchievement.create).toHaveBeenCalledOnce();
+    });
+
+    it("debería guardar la nota en la columna del tutor cuando califica el tutor", async () => {
+      signInAs(TUTOR);
+      const row = pastAccepted();
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      mockUpdateManyAgainst(row);
+      vi.mocked(db.userAchievement.findFirst).mockResolvedValue({ id: 1 } as any);
+
+      const result = await rateSession(7, 3, undefined);
+
+      expect(result).toHaveProperty("success");
+      expect(db.individualSession.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { tutorRating: 3, tutorComment: undefined } })
+      );
+    });
+
+    it("no debería calificar dos veces la misma sesión", async () => {
+      signInAs(STUDENT);
+      const row = { ...pastAccepted(), studentRating: 5 };
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      mockUpdateManyAgainst(row);
+
+      const result = await rateSession(7, 1, undefined);
+
+      expect(result).toEqual({
+        error: "Esta sesión ya fue calificada o todavía no se puede calificar.",
+      });
+      expect(db.userAchievement.create).not.toHaveBeenCalled();
+    });
+
+    it("no debería calificar una sesión futura", async () => {
+      signInAs(STUDENT);
+      const row = buildSession({ status: "accepted" });
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      mockUpdateManyAgainst(row);
+
+      const result = await rateSession(7, 4, undefined);
+
+      expect(result).toHaveProperty("error");
+    });
+
+    it("no debería calificar una sesión cancelada", async () => {
+      signInAs(STUDENT);
+      const row = { ...pastAccepted(), status: "canceled" };
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      mockUpdateManyAgainst(row);
+
+      const result = await rateSession(7, 4, undefined);
+
+      expect(result).toHaveProperty("error");
+    });
+
+    it("debería rechazar una nota fuera de rango sin consultar la base", async () => {
+      signInAs(STUDENT);
+
+      const result = await rateSession(7, 9, undefined);
+
+      expect(result).toHaveProperty("error");
+      expect(db.individualSession.findUnique).not.toHaveBeenCalled();
+    });
+
+    it("no debería dejar que un tercero califique", async () => {
+      signInAs(STRANGER);
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(pastAccepted() as any);
+
+      const result = await rateSession(7, 4, undefined);
+
+      expect(result).toEqual({ error: "No tienes permiso para calificar esta sesión." });
+      expect(db.individualSession.updateMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("reportSession", () => {
+    const pastAccepted = () =>
+      buildSession({ status: "accepted", sessionDateTime: new Date(Date.now() - 2 * HOUR) });
+
+    beforeEach(() => {
+      vi.mocked(db.$transaction).mockImplementation((async (fn: any) => fn(db)) as any);
+    });
+
+    it("debería guardar el reporte y dejar la nota propia en 0", async () => {
+      signInAs(STUDENT);
+      const row = pastAccepted();
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      vi.mocked(db.sessionReport.findFirst).mockResolvedValue(null);
+      mockUpdateManyAgainst(row);
+
+      const result = await reportSession(7, "  No se presentó  ");
+
+      expect(result).toEqual({ success: "Recibimos tu reporte." });
+      expect(db.individualSession.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { studentRating: 0, studentComment: "REPORTED SESSION" },
+        })
+      );
+      expect(db.sessionReport.create).toHaveBeenCalledWith({
+        data: { sessionId: 7, reporterId: STUDENT, description: "No se presentó" },
+      });
+    });
+
+    it("no debería aceptar un segundo reporte de la misma parte", async () => {
+      signInAs(STUDENT);
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(pastAccepted() as any);
+      vi.mocked(db.sessionReport.findFirst).mockResolvedValue({ id: 3 } as any);
+
+      const result = await reportSession(7, "Otra vez");
+
+      expect(result).toEqual({ error: "Ya reportaste esta sesión." });
+      expect(db.sessionReport.create).not.toHaveBeenCalled();
+    });
+
+    it("no debería reportar una sesión que todavía no ocurre", async () => {
+      signInAs(TUTOR);
+      const row = buildSession({ status: "accepted" });
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      vi.mocked(db.sessionReport.findFirst).mockResolvedValue(null);
+      mockUpdateManyAgainst(row);
+
+      const result = await reportSession(7, "Algo");
+
+      expect(result).toEqual({
+        error: "Solo puedes reportar una tutoría que ya ocurrió.",
+      });
+      expect(db.sessionReport.create).not.toHaveBeenCalled();
+    });
+
+    it("no debería reportar una sesión rechazada", async () => {
+      signInAs(STUDENT);
+      const row = { ...pastAccepted(), status: "rejected" };
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      vi.mocked(db.sessionReport.findFirst).mockResolvedValue(null);
+      mockUpdateManyAgainst(row);
+
+      const result = await reportSession(7, "Algo");
+
+      expect(result).toHaveProperty("error");
+      expect(db.sessionReport.create).not.toHaveBeenCalled();
+    });
+
+    it("debería rechazar una descripción vacía", async () => {
+      signInAs(STUDENT);
+
+      const result = await reportSession(7, "   ");
+
+      expect(result).toEqual({ error: "Describe qué ocurrió en la sesión" });
+      expect(db.individualSession.findUnique).not.toHaveBeenCalled();
+    });
+
+    it("no debería dejar que un tercero reporte", async () => {
+      signInAs(STRANGER);
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(pastAccepted() as any);
+
+      const result = await reportSession(7, "Algo");
+
+      expect(result).toEqual({ error: "No tienes permiso para reportar esta sesión." });
+      expect(db.$transaction).not.toHaveBeenCalled();
     });
   });
 

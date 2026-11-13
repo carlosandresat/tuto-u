@@ -15,11 +15,12 @@ import { Textarea } from "@/components/ui/textarea";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { z } from "zod";
 import { reportSession } from "@/actions/sessions-data";
 
 import { SessionReportSchema } from "@/schemas";
+import { FormError } from "@/components/form-error";
 
 export function ReportSessionForm({
   sessionId,
@@ -27,6 +28,7 @@ export function ReportSessionForm({
   sessionId: number;
 }) {
   const [isPending, startTransition] = useTransition();
+  const [error, setError] = useState<string | undefined>();
 
   const form = useForm<z.infer<typeof SessionReportSchema>>({
     resolver: zodResolver(SessionReportSchema),
@@ -34,7 +36,12 @@ export function ReportSessionForm({
 
   function onSubmit(data: z.infer<typeof SessionReportSchema>) {
     startTransition(async () => {
-      await reportSession(sessionId, data.description);
+      setError(undefined);
+      const res = await reportSession(sessionId, data.description);
+      if ("error" in res) {
+        setError(res.error);
+        return;
+      }
       window.location.reload();
     });
   }
@@ -64,6 +71,7 @@ export function ReportSessionForm({
           )}
         />
 
+        <FormError message={error} />
         <Button
           type="submit"
           variant="destructive"
