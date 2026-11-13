@@ -66,7 +66,7 @@ export default async function Page({ params }: Props) {
           </Link>
         </Button>
         <h1 className="scroll-m-20 text-4xl font-extrabold tracking-tight lg:text-5xl mt-16 w-full text-left">
-          User Not Found
+          Usuario no encontrado
         </h1>
       </PageContainer>
     );

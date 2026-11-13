@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import {
   CardTitle,
   CardDescription,
@@ -21,6 +22,9 @@ export default async function Page({ params }: { params: Promise<{ user: string 
 
   const resolvedParams = await params;
   const formData = await getTutorFormData(resolvedParams.user);
+  if (!formData) {
+    notFound();
+  }
 
   return (
     <PageContainer size="xl" clearNavbar={false} className="flex flex-col gap-6 md:min-h-screen">

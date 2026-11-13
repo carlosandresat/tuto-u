@@ -1,3 +1,4 @@
+import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { isActiveMentor } from "@/lib/mentors";
 
@@ -16,7 +17,7 @@ export const getUserProfile = async (username: string) => {
             },
         });
         if (!user) {
-            return {error: "Unable to fetch user profile"}
+            return {error: "No se encontró el usuario"}
         }
         // Ruta pública: solo se expone el booleano, nunca el correo.
         const isMentor = await isActiveMentor(user.id);
@@ -54,17 +55,22 @@ export const getUserNameByUsername = async (username: string) => {
     });
 
     if (!user) {
-      return "Not Found User";
+      return "Usuario no encontrado";
     }
 
     return `${user.firstname} ${user.lastname}`;
   } catch (error) {
     console.error("Failed to fetch user profile:", error);
-    return "Not Found User";
+    return "Usuario no encontrado";
   }
 };
 
 export const getTutorFormData = async (username: string) => {
+  const session = await auth();
+  if (!session?.user?.id) {
+    throw new Error("Unauthorized: no active session.");
+  }
+
   try {
     const user = await db.user.findFirst({
       where: { username },
@@ -80,7 +86,7 @@ export const getTutorFormData = async (username: string) => {
     });
 
     if (!user) {
-      throw new Error("User not found");
+      return null;
     }
 
     return {
