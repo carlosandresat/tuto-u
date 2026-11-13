@@ -4,6 +4,15 @@ import { LoginSchema } from "@/schemas"
 import bcrypt from "bcryptjs"
 import { db } from "@/lib/db"
 
+/**
+ * Hash bcrypt (costo 10, igual que el registro) de un secreto aleatorio que
+ * nadie conoce. Se compara contra él cuando la cuenta no existe o no tiene
+ * contraseña, para que esa respuesta tarde lo mismo que una contraseña
+ * incorrecta y el tiempo no revele qué correos están registrados.
+ */
+export const DUMMY_PASSWORD_HASH =
+    "$2a$10$HkHcJQrF4tOJuGBBKx11Eu6dvBdI4/E/Un.sXZRYdw5WSvC0FWbT2"
+
 export default { 
     providers: [
         Credentials({
@@ -19,7 +28,10 @@ export default {
                         },
                     });
 
-                    if (!user || !user.password) return null;
+                    if (!user || !user.password) {
+                        await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
+                        return null;
+                    }
 
                     const passwordsMatch = await bcrypt.compare(
                         password,

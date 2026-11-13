@@ -31,7 +31,13 @@ export const verifyEmailCode = async (values: z.infer<typeof VerificationCodeSch
     return { error: NO_PENDING_EMAIL_ERROR };
   }
 
-  const result = await verifyVerificationCode(email, validatedFields.data.code);
+  let result: Awaited<ReturnType<typeof verifyVerificationCode>>;
+  try {
+    result = await verifyVerificationCode(email, validatedFields.data.code);
+  } catch (error) {
+    console.error("[verification] Falló la verificación del código", error);
+    return { error: "No se pudo verificar el código. Inténtalo de nuevo." };
+  }
 
   switch (result.status) {
     case "no_code":
@@ -62,13 +68,20 @@ export const resendVerificationCode = async () => {
     return { error: NO_PENDING_EMAIL_ERROR };
   }
 
-  const user = await db.user.findUnique({ where: { email } });
-  if (!user || user.emailVerified) {
-    await clearPendingVerificationEmail();
-    return { error: "Vuelve a iniciar sesión." };
-  }
+  let user: Awaited<ReturnType<typeof db.user.findUnique>>;
+  let issued: Awaited<ReturnType<typeof issueVerificationCode>>;
+  try {
+    user = await db.user.findUnique({ where: { email } });
+    if (!user || user.emailVerified) {
+      await clearPendingVerificationEmail();
+      return { error: "Vuelve a iniciar sesión." };
+    }
 
-  const issued = await issueVerificationCode(email);
+    issued = await issueVerificationCode(email);
+  } catch (error) {
+    console.error("[verification] Falló el reenvío del código", error);
+    return { error: VERIFICATION_SEND_FAILED_MESSAGE };
+  }
 
   if (!issued.ok) {
     return { error: issueFailureMessage(issued) };

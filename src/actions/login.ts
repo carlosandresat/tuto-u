@@ -16,8 +16,28 @@ import {
 } from "@/lib/verification-code";
 import { sendVerificationCodeEmail } from "@/lib/mail";
 import { setPendingVerificationEmail } from "@/lib/verification-cookie";
+import { DUMMY_PASSWORD_HASH } from "@/auth.config";
 
 const verificationEnforced = () => process.env.EMAIL_VERIFICATION_ENFORCED !== "false";
+
+const LOGIN_FAILED_ERROR = "No se pudo iniciar sesión. Inténtalo de nuevo.";
+
+/**
+ * Columnas de un P2002. Con el driver adapter de Prisma 7 (adapter-pg) los
+ * campos llegan en `meta.driverAdapterError.cause.constraint.fields`, con
+ * nombres de columna; `meta.target` es el formato del motor clásico y se lee
+ * por si acaso. Devuelve [] si no se pueden saber.
+ */
+const uniqueViolationFields = (error: Prisma.PrismaClientKnownRequestError): string[] => {
+  const meta = error.meta as
+    | {
+        target?: unknown;
+        driverAdapterError?: { cause?: { constraint?: { fields?: unknown } } };
+      }
+    | undefined;
+  const fields = meta?.driverAdapterError?.cause?.constraint?.fields ?? meta?.target;
+  return Array.isArray(fields) ? fields.map(String) : [];
+};
 
 export const login = async (values: z.infer<typeof LoginSchema>) => {
   const validatedFields = LoginSchema.safeParse(values);
@@ -29,18 +49,29 @@ export const login = async (values: z.infer<typeof LoginSchema>) => {
   const { email, password } = validatedFields.data;
 
   if (verificationEnforced()) {
-    const existingUser = await db.user.findUnique({ where: { email } });
+    try {
+      const existingUser = await db.user.findUnique({ where: { email } });
 
-    // ORDEN CRÍTICO: la contraseña se verifica ANTES de revelar nada o de
-    // enviar ningún correo. Sin esto este endpoint sería un oráculo de
-    // enumeración de correos Y una bomba de correo (cualquiera podría hacer
-    // POST con direcciones arbitrarias y forzarnos a mandarles un email).
-    // Esto duplica el bcrypt.compare de authorize() (src/auth.config.ts) a
-    // propósito: Auth.js v5 beta colapsa cualquier fallo de authorize() en
-    // "CredentialsSignin" sin forma confiable de sacar "no verificado" de ahí.
-    if (existingUser?.password && !existingUser.emailVerified) {
-      const passwordsMatch = await bcrypt.compare(password, existingUser.password);
-      if (passwordsMatch) {
+      // ORDEN CRÍTICO: la contraseña se verifica ANTES de revelar nada o de
+      // enviar ningún correo. Sin esto este endpoint sería un oráculo de
+      // enumeración de correos Y una bomba de correo (cualquiera podría hacer
+      // POST con direcciones arbitrarias y forzarnos a mandarles un email).
+      // Esto duplica el bcrypt.compare de authorize() (src/auth.config.ts) a
+      // propósito: Auth.js v5 beta colapsa cualquier fallo de authorize() en
+      // "CredentialsSignin" sin forma confiable de sacar "no verificado" de ahí.
+      //
+      // Siempre se corre exactamente UN compare aquí -- contra el hash real si
+      // la cuenta existe sin verificar, contra DUMMY_PASSWORD_HASH en otro
+      // caso -- y authorize() corre otro. Así una cuenta inexistente, una
+      // verificada y una sin verificar con contraseña incorrecta tardan lo
+      // mismo (dos compares), y el tiempo no dice cuál es cuál.
+      const isUnverified = Boolean(existingUser?.password && !existingUser.emailVerified);
+      const passwordsMatch = await bcrypt.compare(
+        password,
+        isUnverified ? existingUser!.password! : DUMMY_PASSWORD_HASH
+      );
+
+      if (isUnverified && passwordsMatch) {
         await setPendingVerificationEmail(email);
         // Una contraseña incorrecta contra una cuenta sin verificar NO entra
         // a este bloque: cae directo a signIn() de abajo, authorize() devuelve
@@ -60,7 +91,7 @@ export const login = async (values: z.infer<typeof LoginSchema>) => {
         const sent = await sendVerificationCodeEmail(
           email,
           issued.code,
-          existingUser.firstname || "Estudiante"
+          existingUser!.firstname || "Estudiante"
         );
         if (!sent.ok) {
           return {
@@ -73,6 +104,9 @@ export const login = async (values: z.infer<typeof LoginSchema>) => {
           success: "Debes verificar tu correo. Te enviamos un código de 6 dígitos.",
         };
       }
+    } catch (error) {
+      console.error("[login] Falló el chequeo de verificación", error);
+      return { error: LOGIN_FAILED_ERROR };
     }
   }
 
@@ -142,7 +176,15 @@ export const register = async (data: z.infer<typeof RegisterSchema>) => {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === "P2002"
       ) {
-        return { error: "Email ya registrado" }; // carrera real con otro registro
+        // Solo un choque en `email` es "ya registrado" (carrera real con otro
+        // registro del mismo correo). Un choque en [university_id, username]
+        // es una carrera entre dos registros que generaron el mismo username:
+        // reintentar genera otro, así que se pide reintentar.
+        if (uniqueViolationFields(error).includes("email")) {
+          return { error: "Email ya registrado" };
+        }
+        console.error("[register] P2002 fuera de email", error.meta);
+        return { error: "No se pudo completar el registro. Inténtalo de nuevo." };
       }
       throw error; // cualquier otra falla la maneja el catch exterior
     }
@@ -175,6 +217,7 @@ export const register = async (data: z.infer<typeof RegisterSchema>) => {
       message: "Registro realizado con éxito. Te enviamos un código de 6 dígitos.",
     };
   } catch (error) {
+    console.error("[register] Falló el registro", error);
     return { error: "No se pudo completar el registro. Inténtalo de nuevo." };
   }
 };

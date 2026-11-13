@@ -57,14 +57,30 @@ import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
 import { signIn } from "@/auth";
 import { resolveUserIdentity } from "@/lib/user-identity";
-import { issueVerificationCode } from "@/lib/verification-code";
+import { issueVerificationCode, verifyVerificationCode } from "@/lib/verification-code";
+import { Prisma } from "@/generated/prisma/client";
+import { DUMMY_PASSWORD_HASH } from "@/auth.config";
 import { sendVerificationCodeEmail } from "@/lib/mail";
 import {
   getPendingVerificationEmail,
   setPendingVerificationEmail,
 } from "@/lib/verification-cookie";
 import { login, register } from "@/actions/login";
-import { resendVerificationCode } from "@/actions/verification";
+import { resendVerificationCode, verifyEmailCode } from "@/actions/verification";
+
+// Un P2002 con la forma que produce el driver adapter de Prisma 7 (adapter-pg):
+// las columnas vienen en meta.driverAdapterError.cause.constraint.fields.
+const uniqueViolation = (fields: string[]) =>
+  new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
+    code: "P2002",
+    clientVersion: "7.8.0",
+    meta: {
+      modelName: "User",
+      driverAdapterError: {
+        cause: { kind: "UniqueConstraintViolation", constraint: { fields } },
+      },
+    },
+  });
 
 const YACHAY_EMAIL = "juan.perez@yachaytech.edu.ec";
 
@@ -163,6 +179,27 @@ describe("actions/login - verificación de correo", () => {
 
       expect(db.user.findUnique).not.toHaveBeenCalled();
       expect(signIn).toHaveBeenCalledTimes(1);
+    });
+
+    it("debería comparar contra un hash de relleno cuando la cuenta no existe", async () => {
+      // Sin este compare, un correo inexistente respondía más rápido que una
+      // contraseña incorrecta, y el tiempo revelaba qué correos existen.
+      const compareSpy = vi.spyOn(bcrypt, "compare");
+      vi.mocked(db.user.findUnique).mockResolvedValue(null);
+
+      await login({ email: "nadie@yachaytech.edu.ec", password: "cualquiera" });
+
+      expect(compareSpy).toHaveBeenCalledWith("cualquiera", DUMMY_PASSWORD_HASH);
+      compareSpy.mockRestore();
+    });
+
+    it("debería devolver un error, sin lanzar, cuando falla la base de datos", async () => {
+      vi.mocked(db.user.findUnique).mockRejectedValue(new Error("db caída"));
+
+      const result = await login({ email: YACHAY_EMAIL, password: "password123" });
+
+      expect(result).toEqual({ error: "No se pudo iniciar sesión. Inténtalo de nuevo." });
+      expect(signIn).not.toHaveBeenCalled();
     });
 
     describe("cuando no se envía el código", () => {
@@ -297,6 +334,47 @@ describe("actions/login - verificación de correo", () => {
       expect(sendVerificationCodeEmail).toHaveBeenCalledWith(YACHAY_EMAIL, "123456", "Juan");
     });
 
+    it('debería devolver "Email ya registrado" cuando create choca en email', async () => {
+      vi.mocked(db.user.findUnique).mockResolvedValue(null);
+      vi.mocked(resolveUserIdentity).mockResolvedValue({
+        universityId: "uni1",
+        username: "juan.perez",
+      });
+      vi.mocked(db.user.create).mockRejectedValue(uniqueViolation(["email"]));
+
+      const result = await register({
+        firstname: "Juan",
+        lastname: "Perez",
+        email: YACHAY_EMAIL,
+        password: "password123",
+      });
+
+      expect(result).toEqual({ error: "Email ya registrado" });
+    });
+
+    it('NO debería decir "Email ya registrado" cuando create choca en el username', async () => {
+      vi.mocked(db.user.findUnique).mockResolvedValue(null);
+      vi.mocked(resolveUserIdentity).mockResolvedValue({
+        universityId: "uni1",
+        username: "juan.perez",
+      });
+      vi.mocked(db.user.create).mockRejectedValue(
+        uniqueViolation(["university_id", "username"])
+      );
+
+      const result = await register({
+        firstname: "Juan",
+        lastname: "Perez",
+        email: YACHAY_EMAIL,
+        password: "password123",
+      });
+
+      expect(result).toEqual({
+        error: "No se pudo completar el registro. Inténtalo de nuevo.",
+      });
+      expect(setPendingVerificationEmail).not.toHaveBeenCalled();
+    });
+
     it("NO debería decir que envió un código cuando se agotó el cupo", async () => {
       vi.mocked(db.user.findUnique).mockResolvedValue(null);
       vi.mocked(resolveUserIdentity).mockResolvedValue({
@@ -339,7 +417,32 @@ describe("actions/login - verificación de correo", () => {
     });
   });
 
+  describe("verifyEmailCode", () => {
+    it("debería devolver un error, sin lanzar, cuando falla la base de datos", async () => {
+      vi.mocked(getPendingVerificationEmail).mockResolvedValue(YACHAY_EMAIL);
+      vi.mocked(verifyVerificationCode).mockRejectedValue(new Error("db caída"));
+
+      const result = await verifyEmailCode({ code: "123456" });
+
+      expect(result).toEqual({
+        error: "No se pudo verificar el código. Inténtalo de nuevo.",
+      });
+    });
+  });
+
   describe("resendVerificationCode", () => {
+    it("debería devolver un error, sin lanzar, cuando falla la base de datos", async () => {
+      vi.mocked(getPendingVerificationEmail).mockResolvedValue(YACHAY_EMAIL);
+      vi.mocked(db.user.findUnique).mockRejectedValue(new Error("db caída"));
+
+      const result = await resendVerificationCode();
+
+      expect(result).toEqual({
+        error: "Hubo un error al enviar el correo. Por favor inténtalo de nuevo.",
+      });
+      expect(sendVerificationCodeEmail).not.toHaveBeenCalled();
+    });
+
     it("debería refrescar la cookie al reenviar, no solo el código", async () => {
       // Regresión: la cookie tiene un maxAge de 15 min que corre desde
       // login()/register(). Si el reenvío no la vuelve a fijar, quien reenvía
