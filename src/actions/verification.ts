@@ -50,11 +50,13 @@ export const verifyEmailCode = async (values: z.infer<typeof VerificationCodeSch
 };
 
 export const resendVerificationCode = async () => {
-  // No recibe ningún argumento -- lee el correo de la cookie httpOnly, que
-  // solo pudo haberse fijado tras un bcrypt.compare exitoso en login() o al
-  // crear la cuenta en register() (src/actions/login.ts). Por eso, a
-  // diferencia de reset.ts:25, esta acción NO necesita fingir éxito para
-  // evitar enumeración: no hay nada que un atacante pueda sondear aquí.
+  // No recibe ningún argumento -- lee el correo de la cookie firmada con
+  // HMAC (src/lib/verification-cookie.ts), que solo el servidor fija tras un
+  // bcrypt.compare exitoso en login() o al crear la cuenta en register()
+  // (src/actions/login.ts). Una cookie editada a mano no pasa la firma y se
+  // trata como ausente. Por eso, a diferencia de reset(), esta acción NO
+  // necesita fingir éxito para evitar enumeración: el correo no lo elige
+  // quien llama.
   const email = await getPendingVerificationEmail();
   if (!email) {
     return { error: NO_PENDING_EMAIL_ERROR };
