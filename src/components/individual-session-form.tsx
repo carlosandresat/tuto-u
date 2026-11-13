@@ -49,6 +49,16 @@ import {
   addNarcissismAchievement,
 } from "@/actions/session-request";
 import { useState, useTransition, useEffect } from "react";
+import { APP_TIME_ZONE_LABEL, appDateTimeToUtc } from "@/lib/app-time";
+
+// Horas de inicio que se ofrecen, en hora de Ecuador.
+const APP_START_HOURS = Array.from({ length: 16 }, (_, i) => i + 8); // 08:00–23:00
+
+/** "HH:mm" en hora de Ecuador + día del calendario → instante UTC. */
+const toSessionUtc = (date: Date, time: string) => {
+  const [hours, minutes] = time.split(":").map(Number);
+  return appDateTimeToUtc(date, hours, minutes);
+};
 
 export function IndividualSessionForm({
   userId,
@@ -94,9 +104,8 @@ export function IndividualSessionForm({
     const fetchTutors = async () => {
       setIsFetchingTutors(true);
       try {
-        const sessionDate = new Date(selectedDate);
-        const [hours, minutes] = selectedTime.split(":").map(Number);
-        sessionDate.setHours(hours, minutes, 0, 0);
+        // La hora elegida es de Ecuador, no del navegador.
+        const sessionDate = toSessionUtc(selectedDate, selectedTime);
 
         const utcDayOfWeek = sessionDate.getUTCDay();
         const utcHour = sessionDate.getUTCHours();
@@ -138,7 +147,6 @@ export function IndividualSessionForm({
 
   function onSubmit(data: z.infer<typeof IndividualSessionRequestSchema>) {
     startTransition(async () => {
-      const datetime = new Date(data.date);
       const selectedTutorPricing = availableTutors.find((row) => row.id === data.tutor)?.pricing;
       const pricingConfig = selectedTutorPricing?.find((row) => row.duration.toString() === data.duration);
       
@@ -152,8 +160,7 @@ export function IndividualSessionForm({
       }
 
       const selectedPrice = pricingConfig.price;
-      datetime.setHours(parseInt(data.time.split(":")[0]));
-      datetime.setMinutes(parseInt(data.time.split(":")[1]));
+      const datetime = toSessionUtc(data.date, data.time);
 
       const formattedData = {
         studentId: userId,
@@ -314,25 +321,18 @@ export function IndividualSessionForm({
                             <SelectValue placeholder="Selecciona una hora" />
                           </SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="08:00">08:00</SelectItem>
-                            <SelectItem value="09:00">09:00</SelectItem>
-                            <SelectItem value="10:00">10:00</SelectItem>
-                            <SelectItem value="11:00">11:00</SelectItem>
-                            <SelectItem value="12:00">12:00</SelectItem>
-                            <SelectItem value="13:00">13:00</SelectItem>
-                            <SelectItem value="14:00">14:00</SelectItem>
-                            <SelectItem value="15:00">15:00</SelectItem>
-                            <SelectItem value="16:00">16:00</SelectItem>
-                            <SelectItem value="17:00">17:00</SelectItem>
-                            <SelectItem value="18:00">18:00</SelectItem>
-                            <SelectItem value="19:00">19:00</SelectItem>
-                            <SelectItem value="20:00">20:00</SelectItem>
-                            <SelectItem value="21:00">21:00</SelectItem>
-                            <SelectItem value="22:00">22:00</SelectItem>
-                            <SelectItem value="23:00">23:00</SelectItem>
+                            {APP_START_HOURS.map((hour) => {
+                              const value = `${hour.toString().padStart(2, "0")}:00`;
+                              return (
+                                <SelectItem value={value} key={value}>
+                                  {value}
+                                </SelectItem>
+                              );
+                            })}
                           </SelectContent>
                         </Select>
                       </FormControl>
+                      <FormDescription>{APP_TIME_ZONE_LABEL}</FormDescription>
                       <FormMessage />
                     </FormItem>
                   )}

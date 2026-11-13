@@ -38,6 +38,13 @@ import { ProfileSessionRequestSchema } from "@/schemas";
 import { useState, useTransition } from "react";
 import { addNarcissismAchievement, requestIndividualSession } from "@/actions/session-request";
 import { MentorBadge, formatSessionPrice } from "@/components/mentor-badge";
+import {
+  APP_TIME_ZONE_LABEL,
+  appDateTimeToUtc,
+  getAppDayOfWeek,
+  getAppHour,
+  utcSlotToAppSlot,
+} from "@/lib/app-time";
 
 interface FormData {
   studentId: string;
@@ -88,38 +95,26 @@ export function ProfileRequestForm({
   const isFree = isMentor && !!selectedCourse?.isLeveling;
   const displayPrice = (price: number) => formatSessionPrice(isFree ? 0 : price);
 
-  const localAvailabilities = (() => {
-    const grouped: Record<number, number[]> = {};
+  // Horas de inicio que cubre la disponibilidad, como "día-hora" en hora de
+  // Ecuador. Cada fila UTC es un bloque de 2 h: cubre su hora y la siguiente,
+  // la misma regla que aplica el servidor (isSlotDeclared).
+  const coveredAppHours = new Set(
+    availability.flatMap((slot) =>
+      [0, 1].map((offset) => {
+        const app = utcSlotToAppSlot({
+          dayOfWeek: (slot.dayOfWeek + Math.floor((slot.timeSlot + offset) / 24)) % 7,
+          timeSlot: (slot.timeSlot + offset) % 24,
+        });
+        return `${app.dayOfWeek}-${app.timeSlot}`;
+      })
+    )
+  );
 
-    availability.forEach((slot) => {
-      // First hour
-      const base1 = new Date(Date.UTC(2026, 4, 31, 0, 0, 0));
-      base1.setUTCDate(base1.getUTCDate() + slot.dayOfWeek);
-      base1.setUTCHours(slot.timeSlot, 0, 0, 0);
-
-      const localDay1 = base1.getDay();
-      const localHour1 = base1.getHours();
-
-      if (!grouped[localDay1]) grouped[localDay1] = [];
-      if (!grouped[localDay1].includes(localHour1)) grouped[localDay1].push(localHour1);
-
-      // Second hour (tutor sets 2-hour blocks)
-      const base2 = new Date(Date.UTC(2026, 4, 31, 0, 0, 0));
-      base2.setUTCDate(base2.getUTCDate() + slot.dayOfWeek);
-      base2.setUTCHours(slot.timeSlot + 1, 0, 0, 0);
-
-      const localDay2 = base2.getDay();
-      const localHour2 = base2.getHours();
-
-      if (!grouped[localDay2]) grouped[localDay2] = [];
-      if (!grouped[localDay2].includes(localHour2)) grouped[localDay2].push(localHour2);
-    });
-
-    return Object.entries(grouped).map(([dayOfWeekStr, hours]) => ({
-      day: Number(dayOfWeekStr),
-      hours: hours.sort((a, b) => a - b),
-    }));
-  })();
+  /** Horas (0–23, Ecuador) en que se puede empezar el día elegido del calendario. */
+  const availableHoursOn = (date: Date) =>
+    Array.from({ length: 24 }, (_, hour) => appDateTimeToUtc(date, hour)).flatMap((at) =>
+      coveredAppHours.has(`${getAppDayOfWeek(at)}-${getAppHour(at)}`) ? [getAppHour(at)] : []
+    );
 
   function onSubmit(data: z.infer<typeof ProfileSessionRequestSchema>) {
     startTransition(async () => {
@@ -133,9 +128,9 @@ export function ProfileRequestForm({
         });
         return;
       }
-      const datetime = new Date(data.date);
-      datetime.setHours(parseInt(data.time.split(":")[0]));
-      datetime.setMinutes(parseInt(data.time.split(":")[1]));
+      // La hora elegida es de Ecuador, no del navegador.
+      const [hours, minutes] = data.time.split(":").map(Number);
+      const datetime = appDateTimeToUtc(data.date, hours, minutes);
       const formattedData = {
         studentId,
         tutorId,
@@ -251,13 +246,7 @@ export function ProfileRequestForm({
                       onSelect={async (e) => {
                         field.onChange(e);
                         form.setValue("time", "");
-                        if (e) {
-                          const day = e.getDay();
-                          const availableHours =
-                          localAvailabilities.find((a) => a.day === day)?.hours ||
-                            [];
-                          setAvailableTimes(availableHours);
-                        }
+                        setAvailableTimes(e ? availableHoursOn(e) : undefined);
                       }}
                       disabled={(date) => {
                         const yesterday = new Date();
@@ -309,6 +298,7 @@ export function ProfileRequestForm({
                     </SelectContent>
                   </Select>
                 </FormControl>
+                <FormDescription>{APP_TIME_ZONE_LABEL}</FormDescription>
                 <FormMessage />
               </FormItem>
             )}

@@ -1,76 +1,43 @@
-"use client";
-
 import { Badge } from "@/components/ui/badge";
-import { useEffect, useState } from "react";
+import { APP_TIME_ZONE_LABEL, utcSlotToAppSlot, type WeeklySlot } from "@/lib/app-time";
 
-interface Slot {
-  dayOfWeek: number;
-  timeSlot: number;
-}
+const DAY_NAMES = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
 
-export function ClientAvailabilitySchedule({ availability }: { availability: Slot[] }) {
-  const [localSchedule, setLocalSchedule] = useState<{ day: string; hours: number[] }[]>([]);
+/** 0 → "12 AM", 13 → "1 PM". */
+const formatHour = (hour: number) => `${hour % 12 || 12} ${hour < 12 ? "AM" : "PM"}`;
 
-  useEffect(() => {
-    const dayIndexToName = [
-      "Domingo",
-      "Lunes",
-      "Martes",
-      "Miércoles",
-      "Jueves",
-      "Viernes",
-      "Sábado",
-    ];
+/**
+ * Horario semanal del tutor en hora de Ecuador. La disponibilidad llega en UTC
+ * y se convierte con un desfase fijo, así que no depende del huso del
+ * navegador y se puede calcular en el render (servidor y cliente coinciden).
+ */
+export function ClientAvailabilitySchedule({ availability }: { availability: WeeklySlot[] }) {
+  const grouped: Record<number, number[]> = {};
 
-    const grouped: Record<number, number[]> = {};
+  availability.forEach((slot) => {
+    const { dayOfWeek, timeSlot } = utcSlotToAppSlot(slot);
+    grouped[dayOfWeek] ??= [];
+    if (!grouped[dayOfWeek].includes(timeSlot)) grouped[dayOfWeek].push(timeSlot);
+  });
 
-    availability.forEach((slot) => {
-      const base = new Date(Date.UTC(2026, 4, 31, 0, 0, 0)); // baseline Sunday (May 31, 2026)
-      base.setUTCDate(base.getUTCDate() + slot.dayOfWeek);
-      base.setUTCHours(slot.timeSlot, 0, 0, 0);
-
-      const localDayOfWeek = base.getDay();
-      const localHour = base.getHours();
-
-      if (!grouped[localDayOfWeek]) {
-        grouped[localDayOfWeek] = [];
-      }
-      if (!grouped[localDayOfWeek].includes(localHour)) {
-        grouped[localDayOfWeek].push(localHour);
-      }
-    });
-
-    const schedule = Object.entries(grouped)
-      .map(([dayOfWeekStr, hours]) => ({
-        dayOfWeek: Number(dayOfWeekStr),
-        day: dayIndexToName[Number(dayOfWeekStr)],
-        hours: hours.sort((a, b) => a - b),
-      }))
-      .sort((a, b) => {
-        const valA = a.dayOfWeek === 0 ? 7 : a.dayOfWeek;
-        const valB = b.dayOfWeek === 0 ? 7 : b.dayOfWeek;
-        return valA - valB;
-      });
-
-    setLocalSchedule(schedule);
-  }, [availability]);
-
-  if (localSchedule.length === 0) {
-    return <p className="text-center w-full col-span-2 text-muted-foreground">Cargando horario...</p>;
-  }
+  const schedule = Object.entries(grouped)
+    .map(([dayOfWeekStr, hours]) => ({
+      dayOfWeek: Number(dayOfWeekStr),
+      day: DAY_NAMES[Number(dayOfWeekStr)],
+      hours: hours.sort((a, b) => a - b),
+    }))
+    // La semana empieza el lunes: el domingo va al final.
+    .sort((a, b) => (a.dayOfWeek || 7) - (b.dayOfWeek || 7));
 
   return (
     <>
-      {localSchedule.map((data, index) => (
-        <div key={index} className="flex flex-col gap-2">
-          <h4 className="scroll-m-20 text-xl font-semibold tracking-tight">
-            {data.day}
-          </h4>
+      <p className="col-span-full text-sm text-muted-foreground">{APP_TIME_ZONE_LABEL}</p>
+      {schedule.map((data) => (
+        <div key={data.dayOfWeek} className="flex flex-col gap-2">
+          <h4 className="scroll-m-20 text-xl font-semibold tracking-tight">{data.day}</h4>
           <div className="flex flex-wrap gap-4">
-            {data.hours.map((hour, idx) => (
-              <Badge key={idx}>
-                {hour <= 12 ? hour : hour % 12} {hour < 12 ? "AM" : "PM"}
-              </Badge>
+            {data.hours.map((hour) => (
+              <Badge key={hour}>{formatHour(hour)}</Badge>
             ))}
           </div>
         </div>

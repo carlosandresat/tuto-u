@@ -5,6 +5,7 @@ import { resolveSessionPrice, getActiveMentorIds } from "@/lib/mentors";
 import { newSessionTutorNotificationEmail } from "@/lib/mail";
 import { redirect } from "next/navigation";
 import { isSlotDeclared, slotCandidates } from "@/lib/tutor-availability";
+import { appDateTimeToUtc, appSlotToUtcSlot, getAppDayOfWeek, getAppHour } from "@/lib/app-time";
 import { getAvailableTutors, requestIndividualSession } from "@/actions/session-request";
 
 vi.mock("@/lib/db", () => ({
@@ -86,6 +87,40 @@ describe("disponibilidad del tutor", () => {
     vi.mocked(db.tutorAvailability.findFirst).mockResolvedValue(null);
 
     expect(await isSlotDeclared("tutor1", SESSION_AT)).toBe(false);
+  });
+});
+
+describe("hora de Ecuador de punta a punta", () => {
+  // Calendario de noviembre de 2026: el 15 es domingo. Igual que <Calendar>,
+  // el día elegido llega como medianoche LOCAL del navegador.
+  const calendarDay = (dayOfWeek: number) => new Date(2026, 10, 15 + dayOfWeek);
+
+  it("debería aceptar en el servidor las dos horas de cada bloque declarado en Ecuador", () => {
+    for (let dayOfWeek = 0; dayOfWeek < 7; dayOfWeek++) {
+      for (let hour = 0; hour < 24; hour++) {
+        // El tutor declara el bloque en hora de Ecuador; se guarda en UTC.
+        const stored = appSlotToUtcSlot({ dayOfWeek, timeSlot: hour });
+
+        // El estudiante elige el mismo día y la misma hora (o la siguiente) en Ecuador.
+        for (const offset of [0, 1]) {
+          const day = calendarDay(dayOfWeek + Math.floor((hour + offset) / 24));
+          const at = appDateTimeToUtc(day, (hour + offset) % 24);
+
+          expect(getAppDayOfWeek(at)).toBe((dayOfWeek + Math.floor((hour + offset) / 24)) % 7);
+          expect(getAppHour(at)).toBe((hour + offset) % 24);
+          expect(
+            slotCandidates({ dayOfWeek: at.getUTCDay(), timeSlot: at.getUTCHours() })
+          ).toContainEqual(stored);
+        }
+      }
+    }
+  });
+
+  it("debería guardar el domingo 22:00 de Ecuador como lunes 03:00 UTC", () => {
+    const at = appDateTimeToUtc(calendarDay(0), 22);
+
+    expect(at.toISOString()).toBe("2026-11-16T03:00:00.000Z");
+    expect(appSlotToUtcSlot({ dayOfWeek: 0, timeSlot: 22 })).toEqual({ dayOfWeek: 1, timeSlot: 3 });
   });
 });
 
