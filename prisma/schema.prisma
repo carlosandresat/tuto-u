@@ -54,6 +54,9 @@ model User {
   emailVerified   DateTime?                  @map("email_verified")
   image           String?
   password        String?
+  // Cuándo se cambió la contraseña por última vez. El callback `jwt` de
+  // src/auth.ts invalida toda sesión iniciada antes de esta fecha.
+  passwordChangedAt DateTime?                @map("password_changed_at")
   description     String?
   whatsapp        String?
   accounts        Account[]

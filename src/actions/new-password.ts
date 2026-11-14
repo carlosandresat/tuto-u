@@ -44,14 +44,18 @@ export const newPassword = async (
 
   const hashedPassword = await bcrypt.hash(password, 10);
 
-  await db.user.update({
-    where: { id: existingUser.id },
-    data: { password: hashedPassword },
-  });
-
-  await db.passwordResetToken.delete({
-    where: { id: existingToken.id },
-  });
+  // Una sola transacción: la contraseña nueva, la marca que invalida las
+  // sesiones abiertas (ver el callback jwt de src/auth.ts) y el borrado del
+  // token, que garantiza que el enlace sirva una sola vez.
+  await db.$transaction([
+    db.user.update({
+      where: { id: existingUser.id },
+      data: { password: hashedPassword, passwordChangedAt: new Date() },
+    }),
+    db.passwordResetToken.delete({
+      where: { id: existingToken.id },
+    }),
+  ]);
 
   return { success: "¡Contraseña actualizada!" };
 };

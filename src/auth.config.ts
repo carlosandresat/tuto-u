@@ -13,7 +13,16 @@ import { db } from "@/lib/db"
 export const DUMMY_PASSWORD_HASH =
     "$2a$10$HkHcJQrF4tOJuGBBKx11Eu6dvBdI4/E/Un.sXZRYdw5WSvC0FWbT2"
 
+/**
+ * Una sesión vence tras 7 días sin uso; cada petición la renueva. Va aquí, y
+ * no solo en src/auth.ts, porque proxy.ts crea su propia instancia con esta
+ * config y vuelve a firmar la cookie en cada petición: con el valor por
+ * defecto (30 días) esa nueva firma alargaba el plazo.
+ */
+export const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
+
 export default { 
+    session: { strategy: "jwt", maxAge: SESSION_MAX_AGE_SECONDS },
     providers: [
         Credentials({
             async authorize(credentials) {

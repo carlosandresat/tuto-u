@@ -1,0 +1,148 @@
+import { vi, describe, it, expect, beforeEach } from "vitest";
+
+// Aquí se prueba src/auth.ts en sí, así que en lugar de mockear @/auth se
+// mockea el paquete next-auth: NextAuth(config) guarda la config para poder
+// llamar al callback jwt directamente. El paquete real carga next/server, que
+// no existe bajo el entorno "node" de vitest.
+const captured = vi.hoisted(() => ({ config: undefined as any }));
+vi.mock("next-auth", () => ({
+  default: vi.fn((config: any) => {
+    captured.config = config;
+    return { handlers: {}, signIn: vi.fn(), signOut: vi.fn(), auth: vi.fn() };
+  }),
+}));
+vi.mock("@auth/prisma-adapter", () => ({ PrismaAdapter: vi.fn(() => ({})) }));
+vi.mock("next-auth/providers/credentials", () => ({ default: vi.fn((c: any) => c) }));
+
+vi.mock("@/lib/db", () => {
+  const db = {
+    user: { findUnique: vi.fn(), update: vi.fn((args: any) => ({ op: "update", args })) },
+    passwordResetToken: {
+      findUnique: vi.fn(),
+      delete: vi.fn((args: any) => ({ op: "delete", args })),
+    },
+    $transaction: vi.fn(),
+  };
+  return { db };
+});
+
+import { db } from "@/lib/db";
+import { validateTokenAgainstPasswordChange } from "@/auth";
+import { SESSION_MAX_AGE_SECONDS } from "@/auth.config";
+import { newPassword } from "@/actions/new-password";
+
+const jwtCallback = (args: any) => captured.config.callbacks.jwt(args);
+
+describe("auth - sesiones tras un cambio de contraseña", () => {
+  beforeEach(() => {
+    vi.mocked(db.user.findUnique).mockReset();
+  });
+
+  it("debería fijar una sesión de 7 días", () => {
+    expect(SESSION_MAX_AGE_SECONDS).toBe(7 * 24 * 60 * 60);
+    expect(captured.config.session).toEqual({
+      strategy: "jwt",
+      maxAge: SESSION_MAX_AGE_SECONDS,
+    });
+  });
+
+  it("debería marcar authTimeMs al iniciar sesión sin consultar la base", async () => {
+    const before = Date.now();
+    const token = await jwtCallback({ token: { sub: "u1" }, user: { id: "u1" } });
+
+    expect(token.authTimeMs).toBeGreaterThanOrEqual(before);
+    expect(db.user.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("debería invalidar la sesión iniciada antes del cambio de contraseña", async () => {
+    vi.mocked(db.user.findUnique).mockResolvedValue({
+      passwordChangedAt: new Date(2_000),
+    } as any);
+
+    // iat "reciente" a propósito: el proxy vuelve a firmar el token en cada
+    // petición, así que iat no sirve para saber cuándo se inició la sesión.
+    const result = await jwtCallback({
+      token: { sub: "u1", authTimeMs: 1_000, iat: Math.floor(Date.now() / 1000) },
+    });
+
+    expect(result).toBeNull();
+    expect(db.user.findUnique).toHaveBeenCalledWith({
+      where: { id: "u1" },
+      select: { passwordChangedAt: true },
+    });
+  });
+
+  it("debería mantener la sesión iniciada después del cambio", async () => {
+    vi.mocked(db.user.findUnique).mockResolvedValue({
+      passwordChangedAt: new Date(1_000),
+    } as any);
+    const token = { sub: "u1", authTimeMs: 2_000 };
+
+    expect(await validateTokenAgainstPasswordChange(token)).toBe(token);
+  });
+
+  it("debería mantener la sesión si la contraseña nunca cambió", async () => {
+    vi.mocked(db.user.findUnique).mockResolvedValue({ passwordChangedAt: null } as any);
+    const token = { sub: "u1" };
+
+    expect(await validateTokenAgainstPasswordChange(token)).toBe(token);
+  });
+
+  it("debería invalidar un token viejo sin authTimeMs cuando la contraseña ya cambió", async () => {
+    vi.mocked(db.user.findUnique).mockResolvedValue({
+      passwordChangedAt: new Date(1_000),
+    } as any);
+
+    expect(await validateTokenAgainstPasswordChange({ sub: "u1" })).toBeNull();
+  });
+
+  it("debería invalidar la sesión cuando la cuenta ya no existe", async () => {
+    vi.mocked(db.user.findUnique).mockResolvedValue(null);
+
+    expect(await validateTokenAgainstPasswordChange({ sub: "u1", authTimeMs: 1 })).toBeNull();
+  });
+
+  it("debería mantener la sesión si la base falla, sin lanzar", async () => {
+    vi.mocked(db.user.findUnique).mockRejectedValue(new Error("db caída"));
+    const token = { sub: "u1", authTimeMs: 1 };
+
+    expect(await validateTokenAgainstPasswordChange(token)).toBe(token);
+  });
+
+  it("debería dejar pasar un token sin sub sin consultar la base", async () => {
+    const token = {};
+
+    expect(await validateTokenAgainstPasswordChange(token)).toBe(token);
+    expect(db.user.findUnique).not.toHaveBeenCalled();
+  });
+});
+
+describe("actions/new-password", () => {
+  beforeEach(() => {
+    vi.mocked(db.user.findUnique).mockReset();
+    vi.mocked(db.passwordResetToken.findUnique).mockReset();
+    vi.mocked(db.$transaction).mockReset();
+  });
+
+  it("debería guardar passwordChangedAt junto con la contraseña y borrar el token", async () => {
+    vi.mocked(db.passwordResetToken.findUnique).mockResolvedValue({
+      id: "t1",
+      email: "ana.lopez@yachaytech.edu.ec",
+      token: "abc",
+      expires: new Date(Date.now() + 60_000),
+    } as any);
+    vi.mocked(db.user.findUnique).mockResolvedValue({ id: "u1" } as any);
+    vi.mocked(db.$transaction).mockResolvedValue([] as any);
+    const before = Date.now();
+
+    const result = await newPassword({ password: "nueva12345" }, "abc");
+
+    expect(result).toEqual({ success: "¡Contraseña actualizada!" });
+    const [ops] = vi.mocked(db.$transaction).mock.calls[0] as any;
+    const update = ops.find((op: any) => op.op === "update").args;
+    expect(update.where).toEqual({ id: "u1" });
+    expect(update.data.passwordChangedAt.getTime()).toBeGreaterThanOrEqual(before);
+    expect(update.data.password).not.toBe("nueva12345");
+    expect(ops.find((op: any) => op.op === "delete").args).toEqual({ where: { id: "t1" } });
+  });
+});
