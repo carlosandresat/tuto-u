@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { auth } from "@/auth";
+import { ACHIEVEMENT_IDS } from "@/lib/achievements";
 import {
   sessionResponseNotificationEmail,
   sessionCancelNotificationEmail,
@@ -277,11 +278,11 @@ export const rateSession = async (
   // El logro es un extra: si falla, la calificación ya quedó guardada.
   try {
     const achievementExists = await db.userAchievement.findFirst({
-      where: { userId: currentUserId, achievementId: 11 },
+      where: { userId: currentUserId, achievementId: ACHIEVEMENT_IDS.FIRST_RATING },
     });
     if (!achievementExists) {
       await db.userAchievement.create({
-        data: { userId: currentUserId, achievementId: 11 },
+        data: { userId: currentUserId, achievementId: ACHIEVEMENT_IDS.FIRST_RATING },
       });
     }
   } catch (error) {

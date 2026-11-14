@@ -2,6 +2,7 @@
 
 import { db } from "@/lib/db";
 import { auth } from "@/auth";
+import { ACHIEVEMENT_IDS } from "@/lib/achievements";
 import { syncMentorAchievements } from "@/lib/mentors";
 
 export const getUserAchievements = async (userId: string) => {
@@ -95,13 +96,13 @@ export const getAllAchievementsWithProgress = async () => {
 
     // 4. Sincronizar automáticamente logros basados en umbrales de sesiones
     const achievementsToUnlock: number[] = [];
-    if (completedStudentSessions >= 5 && !ownedIds.has(4)) achievementsToUnlock.push(4);
-    if (completedStudentSessions >= 15 && !ownedIds.has(3)) achievementsToUnlock.push(3);
-    if (completedStudentSessions >= 30 && !ownedIds.has(2)) achievementsToUnlock.push(2);
+    if (completedStudentSessions >= 5 && !ownedIds.has(ACHIEVEMENT_IDS.STUDENT_BRONZE)) achievementsToUnlock.push(ACHIEVEMENT_IDS.STUDENT_BRONZE);
+    if (completedStudentSessions >= 15 && !ownedIds.has(ACHIEVEMENT_IDS.STUDENT_SILVER)) achievementsToUnlock.push(ACHIEVEMENT_IDS.STUDENT_SILVER);
+    if (completedStudentSessions >= 30 && !ownedIds.has(ACHIEVEMENT_IDS.STUDENT_GOLD)) achievementsToUnlock.push(ACHIEVEMENT_IDS.STUDENT_GOLD);
 
-    if (completedTutorSessions >= 5 && !ownedIds.has(7)) achievementsToUnlock.push(7);
-    if (completedTutorSessions >= 15 && !ownedIds.has(6)) achievementsToUnlock.push(6);
-    if (completedTutorSessions >= 30 && !ownedIds.has(5)) achievementsToUnlock.push(5);
+    if (completedTutorSessions >= 5 && !ownedIds.has(ACHIEVEMENT_IDS.TUTOR_BRONZE)) achievementsToUnlock.push(ACHIEVEMENT_IDS.TUTOR_BRONZE);
+    if (completedTutorSessions >= 15 && !ownedIds.has(ACHIEVEMENT_IDS.TUTOR_SILVER)) achievementsToUnlock.push(ACHIEVEMENT_IDS.TUTOR_SILVER);
+    if (completedTutorSessions >= 30 && !ownedIds.has(ACHIEVEMENT_IDS.TUTOR_GOLD)) achievementsToUnlock.push(ACHIEVEMENT_IDS.TUTOR_GOLD);
 
     for (const achId of achievementsToUnlock) {
       await db.userAchievement.create({
@@ -144,27 +145,27 @@ export const getAllAchievementsWithProgress = async () => {
       let currentProgress = 0;
       let targetProgress = 1;
 
-      if (ach.id === 2) {
+      if (ach.id === ACHIEVEMENT_IDS.STUDENT_GOLD) {
         // Estudiante de Oro
         currentProgress = completedStudentSessions;
         targetProgress = 30;
-      } else if (ach.id === 3) {
+      } else if (ach.id === ACHIEVEMENT_IDS.STUDENT_SILVER) {
         // Estudiante de Plata
         currentProgress = completedStudentSessions;
         targetProgress = 15;
-      } else if (ach.id === 4) {
+      } else if (ach.id === ACHIEVEMENT_IDS.STUDENT_BRONZE) {
         // Estudiante de Bronce
         currentProgress = completedStudentSessions;
         targetProgress = 5;
-      } else if (ach.id === 5) {
+      } else if (ach.id === ACHIEVEMENT_IDS.TUTOR_GOLD) {
         // Tutor de Oro
         currentProgress = completedTutorSessions;
         targetProgress = 30;
-      } else if (ach.id === 6) {
+      } else if (ach.id === ACHIEVEMENT_IDS.TUTOR_SILVER) {
         // Tutor de Plata
         currentProgress = completedTutorSessions;
         targetProgress = 15;
-      } else if (ach.id === 7) {
+      } else if (ach.id === ACHIEVEMENT_IDS.TUTOR_BRONZE) {
         // Tutor de Bronce
         currentProgress = completedTutorSessions;
         targetProgress = 5;

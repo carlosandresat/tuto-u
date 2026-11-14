@@ -5,6 +5,7 @@ import { newSessionTutorNotificationEmail } from "@/lib/mail";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
+import { ACHIEVEMENT_IDS } from "@/lib/achievements";
 import { IndividualSessionActionSchema } from "@/schemas";
 import { getActiveMentorIds, resolveSessionPrice } from "@/lib/mentors";
 import { isSlotDeclared, slotCandidates } from "@/lib/tutor-availability";
@@ -213,7 +214,7 @@ export const addNarcissismAchievement = async () => {
     const existingAchievement = await db.userAchievement.findFirst({
       where: {
         userId: currentUserId,
-        achievementId: 12,
+        achievementId: ACHIEVEMENT_IDS.NARCISSISM,
       },
     });
 
@@ -223,7 +224,7 @@ export const addNarcissismAchievement = async () => {
       await db.userAchievement.create({
         data: {
           userId: currentUserId,
-          achievementId: 12,
+          achievementId: ACHIEVEMENT_IDS.NARCISSISM,
         },
       });
       return {
