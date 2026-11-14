@@ -31,7 +31,12 @@ import { useToast } from "@/components/ui/use-toast";
 // mensaje de error del servidor sigue siendo la fuente de verdad.
 const RESEND_COOLDOWN_SECONDS = 60;
 
-export const VerifyEmailForm = () => {
+type VerifyEmailFormProps = {
+  /** /auth/login con el callbackUrl ya validado por la página, si lo hay. */
+  loginHref?: string;
+};
+
+export const VerifyEmailForm = ({ loginHref = "/auth/login" }: VerifyEmailFormProps) => {
   const router = useRouter();
   const { toast } = useToast();
 
@@ -73,7 +78,7 @@ export const VerifyEmailForm = () => {
       if (response?.success) {
         setSuccess(response.success);
         toast({ title: "Éxito", description: response.success });
-        setTimeout(() => router.push("/auth/login"), 1500);
+        setTimeout(() => router.push(loginHref), 1500);
       }
     });
   };

@@ -15,6 +15,7 @@ import { ArrowLeft } from "lucide-react";
 import Image from "next/image";
 import { LoginForm } from "@/components/login-form";
 import { PageContainer } from "@/components/page-container";
+import { Suspense } from "react";
 
 export default function Login() {
   return (
@@ -37,7 +38,10 @@ export default function Login() {
           <CardDescription>Ingresa tus credenciales</CardDescription>
         </CardHeader>
         <CardContent>
-          <LoginForm />
+          {/* LoginForm usa useSearchParams: Next 16 exige un límite de Suspense. */}
+          <Suspense>
+            <LoginForm />
+          </Suspense>
         </CardContent>
         <CardFooter className="justify-center space-x-2 flex-col md:flex-row">
           <Link href="/auth/register">

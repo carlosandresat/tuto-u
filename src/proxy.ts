@@ -1,10 +1,11 @@
 import authConfig from "@/auth.config"
 import NextAuth from "next-auth"
 import {
-    DEFAULT_LOGIN_REDIRECT,
+    CALLBACK_URL_PARAM,
     apiAuthPrefix,
     authRoutes,
     publicRoutes,
+    safeCallbackUrl,
 } from "@/routes"
 
 const { auth } = NextAuth(authConfig)
@@ -25,13 +26,21 @@ export const proxy = auth((req) => {
 
     if(isAuthRoute){
         if(isLoggedIn){
-            return Response.redirect(new URL(DEFAULT_LOGIN_REDIRECT, nextUrl))
+            // Si ya hay sesión (p. ej. inició sesión en otra pestaña), respetar
+            // el callbackUrl en vez de mandar siempre a DEFAULT_LOGIN_REDIRECT.
+            const destination = safeCallbackUrl(nextUrl.searchParams.get(CALLBACK_URL_PARAM));
+            return Response.redirect(new URL(destination, nextUrl))
         }
         return;
     }
 
     if (!isLoggedIn && !isPublicRoute){
-        return Response.redirect(new URL("/auth/login", nextUrl))
+        // Guardar la página pedida para volver a ella tras el login. login()
+        // la valida otra vez con safeCallbackUrl: el query param lo controla
+        // el cliente.
+        const loginUrl = new URL("/auth/login", nextUrl);
+        loginUrl.searchParams.set(CALLBACK_URL_PARAM, `${nextUrl.pathname}${nextUrl.search}`);
+        return Response.redirect(loginUrl)
     }
 
     return

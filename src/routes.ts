@@ -18,3 +18,49 @@ export const authRoutes = [
 export const apiAuthPrefix = "/api/auth";
 
 export const DEFAULT_LOGIN_REDIRECT = "/home"
+
+
+/** Nombre del query param con la página a la que volver tras el login. */
+export const CALLBACK_URL_PARAM = "callbackUrl";
+
+// Caracteres de control C0, DEL y C1. Los navegadores descartan tabs y saltos
+// de línea al parsear una URL, así que "/\t/evil.com" terminaría siendo
+// "//evil.com": se rechazan antes de mirar nada más.
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/;
+
+/**
+ * Devuelve `value` solo si es una ruta relativa de este mismo sitio a la que
+ * es seguro redirigir después del login; en cualquier otro caso,
+ * DEFAULT_LOGIN_REDIRECT. Pura y sin dependencias: la usan proxy.ts (edge) y
+ * login() (servidor).
+ *
+ * Se rechaza:
+ * - lo que no es string o no empieza con "/" (URLs absolutas, "javascript:"...);
+ * - "//host" y cualquier "\" ("/\host" lo normalizan los navegadores a
+ *   "//host": un open redirect);
+ * - caracteres de control;
+ * - /auth/* y /api/auth/* (volver al login o a signout tras entrar es un bucle).
+ */
+export const safeCallbackUrl = (value: unknown): string => {
+    if (typeof value !== "string") return DEFAULT_LOGIN_REDIRECT;
+    if (!value.startsWith("/") || value.startsWith("//")) return DEFAULT_LOGIN_REDIRECT;
+    if (value.includes("\\") || CONTROL_CHARS.test(value)) return DEFAULT_LOGIN_REDIRECT;
+
+    let url: URL;
+    try {
+        url = new URL(value, "http://tuto-u.invalid");
+    } catch {
+        return DEFAULT_LOGIN_REDIRECT;
+    }
+    // Segunda red: si el parser resolviera a otro origen, no es relativa.
+    if (url.origin !== "http://tuto-u.invalid") return DEFAULT_LOGIN_REDIRECT;
+
+    const pathname = url.pathname.toLowerCase();
+    const isAuthPath = (prefix: string) =>
+        pathname === prefix || pathname.startsWith(`${prefix}/`);
+    if (isAuthPath("/auth") || isAuthPath(apiAuthPrefix)) return DEFAULT_LOGIN_REDIRECT;
+
+    // Se devuelve la forma ya normalizada (sin "..", etc.), la misma que se validó.
+    return `${url.pathname}${url.search}${url.hash}`;
+};

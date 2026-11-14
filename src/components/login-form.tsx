@@ -17,14 +17,18 @@ import { login } from "@/actions/login";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { z } from "zod";
 import { toast } from "@/components/ui/use-toast";
 
 import { LoginSchema } from "@/schemas";
+import { CALLBACK_URL_PARAM } from "@/routes";
 
 export function LoginForm() {
   const router = useRouter();
+  // Lo fija proxy.ts al mandar aquí a alguien sin sesión. Se pasa tal cual:
+  // login() lo valida con safeCallbackUrl, que es la única fuente de verdad.
+  const callbackUrl = useSearchParams().get(CALLBACK_URL_PARAM) ?? undefined;
   const [isPending, startTransition] = useTransition();
 
   const form = useForm<z.infer<typeof LoginSchema>>({
@@ -33,7 +37,7 @@ export function LoginForm() {
 
   function onSubmit(data: z.infer<typeof LoginSchema>) {
     startTransition(async () => {
-      const response = await login(data);
+      const response = await login(data, callbackUrl);
       // Chequear esta clave PRIMERO: antes ninguna función revisaba nada más
       // que response.error, así que un login() que devolviera
       // { verificationRequired: true } se veía como un login exitoso que no
@@ -43,7 +47,13 @@ export function LoginForm() {
           title: "Verifica tu correo",
           description: response.success,
         });
-        router.push("/auth/verify-email");
+        // El callbackUrl viaja por la verificación para volver a la página
+        // original después de iniciar sesión de nuevo.
+        router.push(
+          callbackUrl
+            ? `/auth/verify-email?${new URLSearchParams({ [CALLBACK_URL_PARAM]: callbackUrl })}`
+            : "/auth/verify-email"
+        );
         return;
       }
       if (response && response.error) {

@@ -4,7 +4,7 @@ import * as z from "zod";
 import { LoginSchema, RegisterSchema } from "@/schemas";
 import bcrypt from "bcryptjs";
 import { signIn } from "@/auth";
-import { DEFAULT_LOGIN_REDIRECT } from "@/routes";
+import { safeCallbackUrl } from "@/routes";
 import { AuthError } from "next-auth";
 import { db } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
@@ -39,7 +39,7 @@ const uniqueViolationFields = (error: Prisma.PrismaClientKnownRequestError): str
   return Array.isArray(fields) ? fields.map(String) : [];
 };
 
-export const login = async (values: z.infer<typeof LoginSchema>) => {
+export const login = async (values: z.infer<typeof LoginSchema>, callbackUrl?: string) => {
   const validatedFields = LoginSchema.safeParse(values);
 
   if (!validatedFields.success) {
@@ -114,7 +114,9 @@ export const login = async (values: z.infer<typeof LoginSchema>) => {
     await signIn("credentials", {
       email,
       password,
-      redirectTo: DEFAULT_LOGIN_REDIRECT,
+      // callbackUrl viene del cliente (query param): safeCallbackUrl solo deja
+      // pasar rutas relativas de este sitio fuera de /auth/*.
+      redirectTo: safeCallbackUrl(callbackUrl),
     });
   } catch (error) {
     if (error instanceof AuthError) {

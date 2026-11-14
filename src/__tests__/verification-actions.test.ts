@@ -172,6 +172,35 @@ describe("actions/login - verificación de correo", () => {
       expect(signIn).toHaveBeenCalledTimes(1);
     });
 
+    it("debería pasar el callbackUrl a signIn como redirectTo", async () => {
+      vi.mocked(db.user.findUnique).mockResolvedValue(null);
+
+      await login({ email: YACHAY_EMAIL, password: "password123" }, "/x/profile?a=1");
+
+      expect(signIn).toHaveBeenCalledWith(
+        "credentials",
+        expect.objectContaining({ redirectTo: "/x/profile?a=1" })
+      );
+    });
+
+    it("debería usar /home en redirectTo cuando el callbackUrl es externo o falta", async () => {
+      vi.mocked(db.user.findUnique).mockResolvedValue(null);
+
+      await login({ email: YACHAY_EMAIL, password: "password123" }, "https://evil.com");
+      await login({ email: YACHAY_EMAIL, password: "password123" });
+
+      expect(signIn).toHaveBeenNthCalledWith(
+        1,
+        "credentials",
+        expect.objectContaining({ redirectTo: "/home" })
+      );
+      expect(signIn).toHaveBeenNthCalledWith(
+        2,
+        "credentials",
+        expect.objectContaining({ redirectTo: "/home" })
+      );
+    });
+
     it("debería omitir el chequeo de verificación cuando EMAIL_VERIFICATION_ENFORCED es false", async () => {
       process.env.EMAIL_VERIFICATION_ENFORCED = "false";
 
