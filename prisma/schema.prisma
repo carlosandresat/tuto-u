@@ -160,6 +160,7 @@ model TutorCourse {
   tutor    User   @relation(fields: [tutorId], references: [id], onDelete: Cascade)
   course   Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
 
+  @@unique([tutorId, courseId])
   @@map("tutor_courses")
 }
 
@@ -201,6 +202,7 @@ model TutorAvailability {
   timeSlot  Int    @map("time_slot") @db.SmallInt
   tutor     User   @relation(fields: [tutorId], references: [id])
 
+  @@unique([tutorId, dayOfWeek, timeSlot])
   @@map("tutor_availability")
 }
 
