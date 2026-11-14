@@ -6,7 +6,7 @@ import {
   CarouselPrevious,
 } from "@/components/ui/carousel";
 import { TutorCard } from "@/components/tutor-card";
-import { getRatedTutors } from "@/actions/rating-data";
+import { getRatedTutors } from "@/data/ratings";
 
 export async function TutorsCarousel() {
   const tutores = [

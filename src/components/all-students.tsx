@@ -1,5 +1,5 @@
 import { TutorCard } from "@/components/tutor-card";
-import { getRatedStudents } from "@/actions/rating-data";
+import { getRatedStudents } from "@/data/ratings";
 
 export async function AllStudents() {
   const students = [

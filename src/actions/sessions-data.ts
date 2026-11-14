@@ -299,7 +299,7 @@ class ReportRejected extends Error {}
  * Reportar. Solo una sesión aceptada que ya ocurrió, una vez por parte. El
  * reporte se guarda y la nota propia queda en 0 ("REPORTED SESSION"), lo que
  * además impide calificar después. Los reportes no cuentan en el promedio
- * público (D1, ver `rating-data.ts`).
+ * público (D1, ver `src/data/ratings.ts`).
  */
 export const reportSession = async (
   sessionId: number,

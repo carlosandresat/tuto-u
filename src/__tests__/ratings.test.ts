@@ -2,7 +2,7 @@ import { vi, describe, it, expect, beforeEach } from "vitest";
 import { db } from "@/lib/db";
 import { auth } from "@/auth";
 import { getActiveMentorIds } from "@/lib/mentors";
-import { getRatedStudents, getRatedTutors } from "@/actions/rating-data";
+import { getRatedStudents, getRatedTutors } from "@/data/ratings";
 
 vi.mock("@/lib/db", () => ({
   db: {

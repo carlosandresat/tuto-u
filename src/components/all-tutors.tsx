@@ -1,4 +1,4 @@
-import { getRatedTutors } from "@/actions/rating-data";
+import { getRatedTutors } from "@/data/ratings";
 import { TutorCard } from "@/components/tutor-card";
 
 export async function AllTutors() {

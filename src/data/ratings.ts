@@ -1,5 +1,3 @@
-"use server";
-
 import { db } from "@/lib/db";
 import { auth } from "@/auth";
 import { getActiveMentorIds } from "@/lib/mentors";
