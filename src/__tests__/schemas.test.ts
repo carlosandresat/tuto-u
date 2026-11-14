@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   LoginSchema,
   RegisterSchema,
+  ResetSchema,
   IndividualSessionRequestSchema,
   ProfileSessionRequestSchema,
   VerificationCodeSchema,
@@ -37,6 +38,44 @@ describe("Schemas de Validación", () => {
       const result = LoginSchema.safeParse({
         email: "juan.perez@yachaytech.edu.ec",
         password: "",
+      });
+      expect(result.success).toBe(false);
+    });
+  });
+
+  describe("normalización del correo", () => {
+    // El correo se guarda y se busca en minúsculas: `Ana@...` y `ana@...`
+    // tienen que ser la misma cuenta en login, registro y recuperación.
+    const MIXED = "  Ana.Lopez@YachayTech.EDU.EC ";
+    const NORMALIZED = "ana.lopez@yachaytech.edu.ec";
+
+    it("LoginSchema debería devolver el correo sin espacios y en minúsculas", () => {
+      const result = LoginSchema.safeParse({ email: MIXED, password: "password123" });
+      expect(result.success).toBe(true);
+      if (result.success) expect(result.data.email).toBe(NORMALIZED);
+    });
+
+    it("RegisterSchema debería devolver el correo sin espacios y en minúsculas", () => {
+      const result = RegisterSchema.safeParse({
+        firstname: "Ana",
+        lastname: "Lopez",
+        email: MIXED,
+        password: "password123",
+      });
+      expect(result.success).toBe(true);
+      if (result.success) expect(result.data.email).toBe(NORMALIZED);
+    });
+
+    it("ResetSchema debería devolver el correo sin espacios y en minúsculas", () => {
+      const result = ResetSchema.safeParse({ email: MIXED });
+      expect(result.success).toBe(true);
+      if (result.success) expect(result.data.email).toBe(NORMALIZED);
+    });
+
+    it("debería seguir rechazando dominios ajenos escritos en mayúsculas", () => {
+      const result = LoginSchema.safeParse({
+        email: "Ana.Lopez@GMAIL.com",
+        password: "password123",
       });
       expect(result.success).toBe(false);
     });

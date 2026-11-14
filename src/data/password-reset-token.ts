@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { normalizeEmail } from "@/lib/email";
 
 export const getPasswordResetTokenByToken = async (token: string) => {
   try {
@@ -14,7 +15,7 @@ export const getPasswordResetTokenByToken = async (token: string) => {
 export const getPasswordResetTokenByEmail = async (email: string) => {
   try {
     const passwordResetToken = await db.passwordResetToken.findFirst({
-      where: { email }
+      where: { email: normalizeEmail(email) }
     });
     return passwordResetToken;
   } catch {

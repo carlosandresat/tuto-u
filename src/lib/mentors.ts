@@ -1,6 +1,10 @@
 import { db } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { startedRegularPeriodWhere } from "@/lib/academic-period";
+import { normalizeEmail } from "@/lib/email";
+
+// Reexportado para no romper a quien ya lo importaba desde aquí.
+export { normalizeEmail };
 
 /**
  * Reglas de negocio del programa de mentores. Única fuente de verdad: los
@@ -10,13 +14,10 @@ import { startedRegularPeriodWhere } from "@/lib/academic-period";
  * el último semestre que ya empezó. Así los mentores de un semestre siguen
  * activos durante el intensivo (y cualquier receso) hasta que empiece el
  * siguiente semestre. Las asignaciones van por correo (pueden existir antes
- * de que la persona se registre) y se guardan en minúsculas; `User.email` NO
- * está normalizado, así que siempre se compara con `normalizeEmail`.
+ * de que la persona se registre) y se guardan en minúsculas, igual que
+ * `User.email`. Igual se compara con `normalizeEmail` por si llega un correo
+ * sin normalizar.
  */
-
-export function normalizeEmail(email: string): string {
-  return email.trim().toLowerCase();
-}
 
 const INSTITUTIONAL_EMAIL = /^[^\s@]+@yachaytech\.edu\.ec$/;
 

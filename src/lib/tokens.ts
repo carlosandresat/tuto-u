@@ -1,7 +1,9 @@
 import { db } from "@/lib/db";
 import { getPasswordResetTokenByEmail } from "@/data/password-reset-token";
+import { normalizeEmail } from "@/lib/email";
 
-export const generatePasswordResetToken = async (email: string) => {
+export const generatePasswordResetToken = async (rawEmail: string) => {
+  const email = normalizeEmail(rawEmail);
   const token = crypto.randomUUID();
   const expires = new Date(new Date().getTime() + 3600 * 1000); // 1 hour expiration
 

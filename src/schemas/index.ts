@@ -18,6 +18,10 @@ export const LoginSchema = z.object({
     .string({
       required_error: "Por favor ingresa tu correo institucional.",
     })
+    // Normalizar ANTES de validar: el correo se guarda y se busca en
+    // minúsculas, así que `Ana@YachayTech.edu.ec` es la misma cuenta.
+    .trim()
+    .toLowerCase()
     .email("Correo inválido, revisa la sintaxis.")
     .endsWith("@yachaytech.edu.ec", {
       message: "El correo debe terminar con @yachaytech.edu.ec",
@@ -44,6 +48,10 @@ export const RegisterSchema = z.object({
     .string({
       required_error: "Por favor ingresa tu correo institucional.",
     })
+    // Normalizar ANTES de validar: el correo se guarda y se busca en
+    // minúsculas, así que `Ana@YachayTech.edu.ec` es la misma cuenta.
+    .trim()
+    .toLowerCase()
     .email("Correo inválido, revisa la sintaxis.")
     .endsWith("@yachaytech.edu.ec", {
       message: "El correo debe terminar con @yachaytech.edu.ec",
@@ -238,6 +246,10 @@ export const ResetSchema = z.object({
     .string({
       required_error: "Por favor ingresa tu correo institucional.",
     })
+    // Normalizar ANTES de validar: el correo se guarda y se busca en
+    // minúsculas, así que `Ana@YachayTech.edu.ec` es la misma cuenta.
+    .trim()
+    .toLowerCase()
     .email("Correo inválido, revisa la sintaxis.")
     .endsWith("@yachaytech.edu.ec", {
       message: "El correo debe terminar con @yachaytech.edu.ec",
