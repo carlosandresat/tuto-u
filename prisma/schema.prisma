@@ -97,6 +97,13 @@ model PasswordResetToken {
   email   String
   token   String   @unique
   expires DateTime
+  // Espera y tope de envíos por correo, igual que EmailVerificationCode: la
+  // fila se reescribe en cada envío (no se borra y se crea otra), así que
+  // `sendCount` cuenta los envíos desde `windowStartedAt` y ambos se reinician
+  // cuando la ventana vence.
+  lastSentAt      DateTime @default(now()) @map("last_sent_at")
+  sendCount       Int      @default(1) @map("send_count")
+  windowStartedAt DateTime @default(now()) @map("window_started_at")
 
   @@unique([email, token])
   @@map("password_reset_tokens")
