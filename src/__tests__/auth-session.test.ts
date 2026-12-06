@@ -27,8 +27,11 @@ vi.mock("@/lib/db", () => {
 });
 
 import { db } from "@/lib/db";
-import { validateTokenAgainstPasswordChange } from "@/auth";
-import { SESSION_MAX_AGE_SECONDS } from "@/auth.config";
+import "@/auth";
+import authConfig, {
+  SESSION_MAX_AGE_SECONDS,
+  validateTokenAgainstPasswordChange,
+} from "@/auth.config";
 import { newPassword } from "@/actions/new-password";
 
 const jwtCallback = (args: any) => captured.config.callbacks.jwt(args);
@@ -44,6 +47,21 @@ describe("auth - sesiones tras un cambio de contraseña", () => {
       strategy: "jwt",
       maxAge: SESSION_MAX_AGE_SECONDS,
     });
+  });
+
+  it("debería compartir el callback jwt con el proxy, que usa solo auth.config", () => {
+    // Si el callback viviera solo en auth.ts, el proxy daría por buena una
+    // sesión invalidada y la página fallaría con un 500 en vez de ir al login.
+    expect(authConfig.callbacks?.jwt).toBeTypeOf("function");
+    expect(captured.config.callbacks.jwt).toBe(authConfig.callbacks?.jwt);
+  });
+
+  it("debería conservar el callback session que copia el id del usuario", () => {
+    const session = captured.config.callbacks.session({
+      token: { sub: "u1" },
+      session: { user: {} },
+    });
+    expect(session.user.id).toBe("u1");
   });
 
   it("debería marcar authTimeMs al iniciar sesión sin consultar la base", async () => {
