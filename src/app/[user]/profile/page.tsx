@@ -10,6 +10,7 @@ import { getUserNameByUsername, getUserProfile } from "@/data/profile";
 import { ClientAvailabilitySchedule } from "@/components/client-time-badges";
 import { PageContainer } from "@/components/page-container";
 import { MentorBadge } from "@/components/mentor-badge";
+import { ModalityBadge } from "@/components/modality-badge";
 
 const durationTranslationMap: Record<string, string> = {
   "0.5h": "30 minutos",
@@ -72,6 +73,13 @@ export default async function Page({ params }: Props) {
     );
   }
 
+  // Mismo criterio que la sección "Resumen de Tutor": sin asignaturas, precios
+  // ni horario, el usuario no se muestra como tutor.
+  const isTutor =
+    tutorData.courses.length > 0 ||
+    tutorData.pricing.length > 0 ||
+    tutorData.availability.length > 0;
+
   return (
     <PageContainer size="xl" clearNavbar={false} className="space-y-6">
       <Button variant="link" className="self-start px-0" asChild>
@@ -102,7 +110,12 @@ export default async function Page({ params }: Props) {
             <CardTitle className="text-2xl font-bold">
               {tutorData.name}
             </CardTitle>
-            {tutorData.isMentor && <MentorBadge className="mt-2" />}
+            {(tutorData.isMentor || isTutor) && (
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 mt-2">
+                {tutorData.isMentor && <MentorBadge />}
+                {isTutor && <ModalityBadge modality={tutorData.sessionModality} />}
+              </div>
+            )}
           </div>
         </CardHeader>
         <CardContent>
@@ -112,9 +125,7 @@ export default async function Page({ params }: Props) {
       <h2 className="scroll-m-20 border-b pb-2 text-3xl font-semibold tracking-tight">
         Resumen de Tutor
       </h2>
-      {tutorData.courses.length === 0 &&
-      tutorData.pricing.length === 0 &&
-      tutorData.availability.length === 0 ? (
+      {!isTutor ? (
         <p className="text-center">
           Este usuario no posee información como tutor
         </p>
