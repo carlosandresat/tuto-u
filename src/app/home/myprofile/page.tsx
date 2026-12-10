@@ -18,6 +18,8 @@ import { PageContainer } from "@/components/page-container";
 
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { ProfilePricingForm } from "@/components/profile-pricing-form";
+import { ProfileModalityForm } from "@/components/profile-modality-form";
+import { DEFAULT_SESSION_MODALITY } from "@/lib/session-modality";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -130,6 +132,22 @@ export default async function MyProfile() {
               <ProfilePricingForm
                 pricingConfig={JSON.parse(JSON.stringify(pricingConfig))}
               ></ProfilePricingForm>
+            </CardContent>
+          </Card>
+          <Card className="w-full">
+            <CardHeader>
+              <CardTitle>Modalidad</CardTitle>
+              <CardDescription>
+                Elige si ofreces tus tutorías online, presenciales o ambas. Los
+                estudiantes solo podrán solicitar la modalidad que elijas.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ProfileModalityForm
+                modalityConfig={
+                  userBasicData?.sessionModality ?? DEFAULT_SESSION_MODALITY
+                }
+              ></ProfileModalityForm>
             </CardContent>
           </Card>
           <Card className="w-full">
