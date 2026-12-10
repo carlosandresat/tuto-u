@@ -10,6 +10,12 @@ import {
 import { toast } from "@/components/ui/use-toast";
 import { AchievementsDialog } from "@/components/achievements-dialog";
 import { MentorBadge, formatSessionPrice } from "@/components/mentor-badge";
+import { ModalityBadge } from "@/components/modality-badge";
+import {
+  forcedOnlineValue,
+  modalityMismatchMessage,
+  type SessionModality,
+} from "@/lib/session-modality";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import {
@@ -78,6 +84,7 @@ export function IndividualSessionForm({
       image: string | null;
       pricing: { duration: number; price: string }[];
       description: string | null;
+      sessionModality: SessionModality;
       isMentor: boolean;
     }[]
   >([]);
@@ -206,6 +213,18 @@ export function IndividualSessionForm({
   const selectedTutor = availableTutors.find((t) => t.id === selectedTutorId);
   const selectedDuration = form.watch("duration");
   const selectedPriceInfo = selectedTutor?.pricing.find((p) => p.duration.toString() === selectedDuration);
+
+  // Con un tutor ONLINE o IN_PERSON la modalidad queda fijada; con BOTH (o sin
+  // tutor) el estudiante elige y se conserva lo que ya tenía marcado. El servidor
+  // vuelve a comprobarla (requestIndividualSession).
+  const forcedOnline = selectedTutor ? forcedOnlineValue(selectedTutor.sessionModality) : null;
+  const modalityNotice = selectedTutor ? modalityMismatchMessage(selectedTutor.sessionModality) : null;
+
+  useEffect(() => {
+    if (forcedOnline !== null) {
+      form.setValue("isOnline", forcedOnline);
+    }
+  }, [forcedOnline, form]);
 
   return (
     <>
@@ -422,10 +441,13 @@ export function IndividualSessionForm({
                   name="isOnline"
                   render={({ field }) => (
                     <FormItem className="flex flex-row items-start gap-3 rounded-md border p-4 w-full">
+                      {/* `disabled` solo en el Checkbox, no en el campo de RHF:
+                          así el valor fijado por la modalidad se sigue enviando. */}
                       <FormControl>
                         <Checkbox
                           checked={field.value}
                           onCheckedChange={field.onChange}
+                          disabled={forcedOnline !== null}
                         />
                       </FormControl>
                       <div className="space-y-1 leading-none">
@@ -440,6 +462,12 @@ export function IndividualSessionForm({
                   )}
                 />
               </div>
+              {selectedTutor && modalityNotice && (
+                <div className="flex flex-wrap items-center gap-2 rounded-md border p-4 text-sm text-muted-foreground">
+                  <ModalityBadge modality={selectedTutor.sessionModality} />
+                  {modalityNotice}.
+                </div>
+              )}
 
               <FormField
                 control={form.control}
@@ -522,7 +550,10 @@ export function IndividualSessionForm({
                 <h2 className="text-xl font-semibold">
                   {selectedTutor.name}
                 </h2>
-                {selectedTutor.isMentor && <MentorBadge className="mt-2" />}
+                <div className="mt-2 flex flex-wrap justify-center gap-2">
+                  {selectedTutor.isMentor && <MentorBadge />}
+                  <ModalityBadge modality={selectedTutor.sessionModality} />
+                </div>
                 <p className="text-muted-foreground mt-2 text-sm">
                   {selectedTutor.description || "Sin descripción disponible."}
                 </p>

@@ -35,9 +35,15 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { ProfileSessionRequestSchema } from "@/schemas";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { addNarcissismAchievement, requestIndividualSession } from "@/actions/session-request";
 import { MentorBadge, formatSessionPrice } from "@/components/mentor-badge";
+import { ModalityBadge } from "@/components/modality-badge";
+import {
+  forcedOnlineValue,
+  modalityMismatchMessage,
+  type SessionModality,
+} from "@/lib/session-modality";
 import {
   APP_TIME_ZONE_LABEL,
   appDateTimeToUtc,
@@ -53,6 +59,7 @@ interface FormData {
   courses: { id: number; course: string; isLeveling: boolean }[];
   availability: { dayOfWeek: number; timeSlot: number }[];
   pricing: { duration: number; price: number }[];
+  sessionModality: SessionModality;
 }
 
 export function ProfileRequestForm({
@@ -62,6 +69,7 @@ export function ProfileRequestForm({
   courses,
   availability,
   pricing,
+  sessionModality,
 }: FormData) {
   const [isPending, startTransition] = useTransition();
   const [availableTimes, setAvailableTimes] = useState<number[] | undefined>();
@@ -82,13 +90,24 @@ export function ProfileRequestForm({
     }
   }
 
+  // Con ONLINE o IN_PERSON el tutor fija la modalidad; con BOTH elige el estudiante.
+  // El servidor vuelve a comprobarla (requestIndividualSession).
+  const forcedOnline = forcedOnlineValue(sessionModality);
+  const modalityNotice = modalityMismatchMessage(sessionModality);
+
   const form = useForm<z.infer<typeof ProfileSessionRequestSchema>>({
     resolver: zodResolver(ProfileSessionRequestSchema),
     defaultValues: {
       place: "",
-      isOnline: false,
+      isOnline: forcedOnline ?? false,
     },
   });
+
+  useEffect(() => {
+    if (forcedOnline !== null) {
+      form.setValue("isOnline", forcedOnline);
+    }
+  }, [forcedOnline, form]);
 
   // Solo para mostrar: el servidor vuelve a decidir el precio (resolveSessionPrice).
   const selectedCourse = courses.find((c) => c.id.toString() === form.watch("course"));
@@ -178,6 +197,12 @@ export function ProfileRequestForm({
           <div className="flex flex-wrap items-center gap-2 rounded-md border p-4 text-sm text-muted-foreground">
             <MentorBadge />
             Este tutor es mentor: sus tutorías de nivelación son gratuitas.
+          </div>
+        )}
+        {modalityNotice && (
+          <div className="flex flex-wrap items-center gap-2 rounded-md border p-4 text-sm text-muted-foreground">
+            <ModalityBadge modality={sessionModality} />
+            {modalityNotice}.
           </div>
         )}
         <FormField
@@ -334,10 +359,13 @@ export function ProfileRequestForm({
             name="isOnline"
             render={({ field }) => (
               <FormItem className="flex flex-row items-start gap-3 rounded-md border p-4 w-full">
+                {/* `disabled` solo en el Checkbox, no en el campo de RHF: así
+                    el valor fijado por la modalidad se sigue enviando. */}
                 <FormControl>
                   <Checkbox
                     checked={field.value}
                     onCheckedChange={field.onChange}
+                    disabled={forcedOnline !== null}
                   ></Checkbox>
                 </FormControl>
                 <div className="space-y-1 leading-none">
