@@ -185,7 +185,10 @@ describe("programa de mentores", () => {
         { email: "tutor@yachaytech.edu.ec" },
       ] as any);
       vi.mocked(db.user.findUnique).mockResolvedValue(null);
-      vi.mocked(db.tutorCourse.findFirst).mockResolvedValue({ id: 1 } as any);
+      vi.mocked(db.tutorCourse.findFirst).mockResolvedValue({
+        id: 1,
+        tutor: { sessionModality: "BOTH" },
+      } as any);
       vi.mocked(db.tutorAvailability.findFirst).mockResolvedValue({ id: 1 } as any);
       vi.mocked(db.individualSession.findFirst).mockResolvedValue(null);
 
