@@ -71,6 +71,9 @@ model User {
   // Rol de gestión. Los admins generales NO viven aquí (siguen en ADMIN_EMAILS,
   // ver src/lib/admin.ts); este campo solo distingue a quien gestiona mentores.
   role            UserRole                   @default(USER)
+  // Modalidad en la que el tutor ofrece sus tutorías. BOTH deja elegir al
+  // estudiante; ONLINE / IN_PERSON la fijan (ver src/lib/session-modality.ts).
+  sessionModality SessionModality            @default(BOTH) @map("session_modality")
   mentorAssignmentsAdded MentorAssignment[]  @relation("MentorAssignmentAddedBy")
 
   createdAt DateTime @default(now())
@@ -84,6 +87,14 @@ enum UserRole {
   MENTOR_ADMIN
 
   @@map("user_role")
+}
+
+enum SessionModality {
+  ONLINE
+  IN_PERSON
+  BOTH
+
+  @@map("session_modality")
 }
 
 model VerificationToken {
