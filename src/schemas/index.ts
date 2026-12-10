@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { format } from "date-fns";
 import { appDateTimeToUtc } from "@/lib/app-time";
+import { SESSION_MODALITIES } from "@/lib/session-modality";
 
 const MIN_ADVANCE_MS = 8 * 60 * 60 * 1000;
 
@@ -173,6 +174,14 @@ export const UserBasicsSchema = z.object({
       message: "El número debe tener entre 10 y 16 caracteres en total.",
     })
     .optional(),
+});
+
+/** Modalidad de las tutorías que elige el tutor en su configuración. */
+export const UserModalitySchema = z.object({
+  sessionModality: z.enum(SESSION_MODALITIES, {
+    required_error: "Escoge una modalidad",
+    invalid_type_error: "Escoge una modalidad válida",
+  }),
 });
 
 export const SessionReportSchema = z.object({

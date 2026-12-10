@@ -9,6 +9,7 @@ import {
   SessionReportSchema,
   RateSessionActionSchema,
   TutorAvailabilityEntriesSchema,
+  UserModalitySchema,
 } from "@/schemas/index";
 
 describe("Schemas de Validación", () => {
@@ -316,6 +317,27 @@ describe("Schemas de Validación", () => {
           { dayOfWeek: 1, timeSlot: 15 },
         ]).success
       ).toBe(true);
+    });
+  });
+
+  describe("UserModalitySchema", () => {
+    it.each([["ONLINE"], ["IN_PERSON"], ["BOTH"]])(
+      "debería aceptar la modalidad %s",
+      (sessionModality) => {
+        expect(UserModalitySchema.safeParse({ sessionModality }).success).toBe(true);
+      }
+    );
+
+    it("debería rechazar una modalidad desconocida", () => {
+      expect(UserModalitySchema.safeParse({ sessionModality: "HYBRID" }).success).toBe(false);
+    });
+
+    it("debería pedir una modalidad cuando falta", () => {
+      const result = UserModalitySchema.safeParse({});
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error.issues[0].message).toBe("Escoge una modalidad");
+      }
     });
   });
 });

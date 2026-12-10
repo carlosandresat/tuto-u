@@ -10,6 +10,7 @@ import {
   UserCoursesSchema,
   UserBasicsSchema,
   TutorAvailabilityEntriesSchema,
+  UserModalitySchema,
 } from "@/schemas";
 
 type ActionResult = { success: string } | { error: string };
@@ -175,4 +176,40 @@ export const updateUserDescription = async (
 
   revalidatePath("/home/myprofile");
   return { success: "Información actualizada" };
+};
+
+export const updateUserModality = async (
+  data: z.infer<typeof UserModalitySchema>
+): Promise<ActionResult> => {
+  const session = await auth();
+
+  if (!session?.user?.id) {
+    return UNAUTHORIZED;
+  }
+  const currentUserId = session.user.id;
+  const validatedFields = UserModalitySchema.safeParse(data);
+
+  if (!validatedFields.success) {
+    return INVALID_FIELDS;
+  }
+
+  const { sessionModality } = validatedFields.data;
+
+  let username: string;
+  try {
+    const user = await db.user.update({
+      where: { id: currentUserId },
+      data: { sessionModality },
+      select: { username: true },
+    });
+    username = user.username;
+  } catch (error) {
+    console.error(error);
+    return { error: "No se pudo guardar tu modalidad" };
+  }
+
+  revalidatePath("/home/myprofile");
+  // El perfil público muestra la modalidad; el username sale de la base, no del cliente.
+  revalidatePath(`/${username}/profile`);
+  return { success: "Modalidad actualizada" };
 };
