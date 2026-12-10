@@ -24,6 +24,7 @@ export const getUserProfile = async (username: string) => {
         return {
             name: `${user.firstname} ${user.lastname}`,
             isMentor,
+            sessionModality: user.sessionModality,
             description: user.description,
             profilePic: user.image || "photos/placeholder.jpg",
             courses: user.tutorCourses.map((tc) => ({
@@ -93,6 +94,7 @@ export const getTutorFormData = async (username: string) => {
       tutorId: user.id,
       name: `${user.firstname} ${user.lastname}`,
       isMentor: await isActiveMentor(user.id),
+      sessionModality: user.sessionModality,
       courses: user.tutorCourses.map((tc) => ({
         id: tc.course.id,
         course: tc.course.name,

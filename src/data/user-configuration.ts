@@ -21,6 +21,7 @@ export const getUserData = async () => {
       image: true,
       description: true,
       whatsapp: true,
+      sessionModality: true,
     },
   });
 
