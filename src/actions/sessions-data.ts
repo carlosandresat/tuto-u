@@ -9,6 +9,7 @@ import {
   sessionCancelNotificationEmail,
 } from "@/lib/mail";
 import { hasAcceptedConflict } from "@/lib/tutor-availability";
+import { buildSessionIcs, sessionIcsFilename } from "@/lib/ics";
 import {
   AcceptInPersonSchema,
   AcceptOnlineSchema,
@@ -144,8 +145,9 @@ const respondToSession = async (
     const existingSession = await db.individualSession.findUnique({
       where: { id },
       include: {
-        tutor: { select: { firstname: true } },
+        tutor: { select: { firstname: true, lastname: true } },
         student: { select: { firstname: true, lastname: true, email: true } },
+        course: { select: { name: true } },
       },
     });
 
@@ -200,6 +202,32 @@ const respondToSession = async (
       return { error: UNAVAILABLE_ERROR };
     }
 
+    // Al aceptar, el correo que ya se envía lleva el evento para el calendario:
+    // ningún correo adicional.
+    const calendarAttachment =
+      response === "accepted"
+        ? {
+            filename: sessionIcsFilename(id),
+            content: buildSessionIcs({
+              sessionId: id,
+              start: existingSession.sessionDateTime,
+              durationMinutes: existingSession.duration,
+              courseName: existingSession.course.name,
+              withName: `${existingSession.tutor.firstname} ${existingSession.tutor.lastname}`,
+              topic: existingSession.topic,
+              online: existingSession.online,
+              place:
+                acceptedDetails && "place" in acceptedDetails
+                  ? acceptedDetails.place
+                  : existingSession.place,
+              meetingUrl:
+                acceptedDetails && "meetingUrl" in acceptedDetails
+                  ? acceptedDetails.meetingUrl
+                  : null,
+            }),
+          }
+        : null;
+
     const mail = await sessionResponseNotificationEmail(
       existingSession.student.email || "",
       existingSession.tutor.firstname || "",
@@ -207,7 +235,8 @@ const respondToSession = async (
       existingSession.sessionDateTime,
       `${existingSession.student.firstname} ${existingSession.student.lastname}`,
       response,
-      acceptedDetails ?? {}
+      acceptedDetails ?? {},
+      calendarAttachment ? [calendarAttachment] : []
     );
     if (!mail.ok) {
       console.error("[sessions] No se pudo avisar la respuesta del tutor", {

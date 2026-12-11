@@ -173,8 +173,25 @@ describe("Acciones de ciclo de vida de la sesión", () => {
         row.sessionDateTime,
         "Ana Alumna",
         "accepted",
-        { place: "Sala de estudio 3" }
+        { place: "Sala de estudio 3" },
+        [
+          {
+            filename: "tutoria-7.ics",
+            content: expect.stringContaining("LOCATION:Sala de estudio 3"),
+          },
+        ]
       );
+    });
+
+    it("no debería adjuntar el calendario al rechazar", async () => {
+      signInAs(TUTOR);
+      const row = buildSession();
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      mockUpdateManyAgainst(row);
+
+      await rejectSession(7);
+
+      expect(vi.mocked(sessionResponseNotificationEmail).mock.calls[0][7]).toEqual([]);
     });
 
     it("no debería aceptar una sesión presencial sin lugar", async () => {
