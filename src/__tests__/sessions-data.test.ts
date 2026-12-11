@@ -55,6 +55,8 @@ const buildSession = (overrides: Record<string, unknown> = {}) => ({
   status: "requested",
   sessionDateTime: new Date(Date.now() + 24 * HOUR),
   duration: 60,
+  online: false,
+  place: "Biblioteca",
   studentRating: null as number | null,
   tutorRating: null as number | null,
   course: { name: "Cálculo I" },
@@ -107,11 +109,11 @@ describe("Acciones de ciclo de vida de la sesión", () => {
       vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
       mockUpdateManyAgainst(row);
 
-      const result = await acceptSession(7);
+      const result = await acceptSession(7, { place: "Biblioteca" });
 
       expect(result).toEqual({ success: "La sesión fue aceptada." });
       expect(db.individualSession.updateMany).toHaveBeenCalledWith(
-        expect.objectContaining({ data: { status: "accepted" } })
+        expect.objectContaining({ data: { status: "accepted", place: "Biblioteca" } })
       );
       expect(sessionResponseNotificationEmail).toHaveBeenCalledOnce();
     });
@@ -122,7 +124,7 @@ describe("Acciones de ciclo de vida de la sesión", () => {
       vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
       mockUpdateManyAgainst(row);
 
-      const result = await acceptSession(7);
+      const result = await acceptSession(7, { place: "Biblioteca" });
 
       expect(result).toEqual({
         error: "La sesión ya no está disponible para esta acción.",
@@ -136,7 +138,7 @@ describe("Acciones de ciclo de vida de la sesión", () => {
       vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
       mockUpdateManyAgainst(row);
 
-      const result = await acceptSession(7);
+      const result = await acceptSession(7, { place: "Biblioteca" });
 
       expect(result).toHaveProperty("error");
       expect(sessionResponseNotificationEmail).not.toHaveBeenCalled();
@@ -146,11 +148,77 @@ describe("Acciones de ciclo de vida de la sesión", () => {
       signInAs(STUDENT);
       vi.mocked(db.individualSession.findUnique).mockResolvedValue(buildSession() as any);
 
-      const result = await acceptSession(7);
+      const result = await acceptSession(7, { place: "Biblioteca" });
 
       expect(result).toEqual({ error: "No tienes permiso de aceptar esta sesión." });
       expect(db.individualSession.updateMany).not.toHaveBeenCalled();
     });
+
+    it("debería guardar el lugar que confirma el tutor en una sesión presencial", async () => {
+      signInAs(TUTOR);
+      const row = buildSession();
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      mockUpdateManyAgainst(row);
+
+      const result = await acceptSession(7, { place: "  Sala de estudio 3  " });
+
+      expect(result).toEqual({ success: "La sesión fue aceptada." });
+      expect(db.individualSession.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { status: "accepted", place: "Sala de estudio 3" } })
+      );
+      expect(sessionResponseNotificationEmail).toHaveBeenCalledWith(
+        "ana@yachaytech.edu.ec",
+        "Tito",
+        "Integrales",
+        row.sessionDateTime,
+        "Ana Alumna",
+        "accepted",
+        { place: "Sala de estudio 3" }
+      );
+    });
+
+    it("no debería aceptar una sesión presencial sin lugar", async () => {
+      signInAs(TUTOR);
+      const row = buildSession();
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      mockUpdateManyAgainst(row);
+
+      const result = await acceptSession(7, { place: " " });
+
+      expect(result).toEqual({ error: "Indica dónde será la tutoría." });
+      expect(db.individualSession.updateMany).not.toHaveBeenCalled();
+    });
+
+    it("debería guardar el enlace de la videollamada en una sesión online", async () => {
+      signInAs(TUTOR);
+      const row = buildSession({ online: true, place: "Virtual" });
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      mockUpdateManyAgainst(row);
+
+      const result = await acceptSession(7, { meetingUrl: "https://meet.google.com/abc-defg-hij" });
+
+      expect(result).toEqual({ success: "La sesión fue aceptada." });
+      expect(db.individualSession.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { status: "accepted", meetingUrl: "https://meet.google.com/abc-defg-hij" },
+        })
+      );
+    });
+
+    it.each(["javascript:alert(1)", "http://meet.google.com/abc", "no es un enlace", ""])(
+      "no debería aceptar una sesión online con el enlace %j",
+      async (meetingUrl) => {
+        signInAs(TUTOR);
+        const row = buildSession({ online: true, place: "Virtual" });
+        vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+        mockUpdateManyAgainst(row);
+
+        const result = await acceptSession(7, { meetingUrl });
+
+        expect(result).toEqual({ error: "Pega un enlace válido que empiece con https://" });
+        expect(db.individualSession.updateMany).not.toHaveBeenCalled();
+      }
+    );
 
     it("no debería aceptar una solicitud que se cruza con otra sesión aceptada", async () => {
       signInAs(TUTOR);
@@ -166,7 +234,7 @@ describe("Acciones de ciclo de vida de la sesión", () => {
         },
       ] as any);
 
-      const result = await acceptSession(7);
+      const result = await acceptSession(7, { place: "Biblioteca" });
 
       expect(db.individualSession.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -194,7 +262,7 @@ describe("Acciones de ciclo de vida de la sesión", () => {
         },
       ] as any);
 
-      const result = await acceptSession(7);
+      const result = await acceptSession(7, { place: "Biblioteca" });
 
       expect(result).toEqual({ success: "La sesión fue aceptada." });
     });
@@ -209,7 +277,7 @@ describe("Acciones de ciclo de vida de la sesión", () => {
         error: "Límite de envío",
       });
 
-      const result = await acceptSession(7);
+      const result = await acceptSession(7, { place: "Biblioteca" });
 
       expect(result).toEqual({ success: "La sesión fue aceptada." });
       expect(console.error).toHaveBeenCalled();
@@ -546,7 +614,7 @@ describe("Acciones de ciclo de vida de la sesión", () => {
     it("debería devolver error sin sesión iniciada", async () => {
       vi.mocked(auth).mockResolvedValue(null as any);
 
-      const result = await acceptSession(7);
+      const result = await acceptSession(7, { place: "Biblioteca" });
 
       expect(result).toEqual({
         error: "Debes iniciar sesión para realizar esta acción.",

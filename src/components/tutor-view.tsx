@@ -17,6 +17,8 @@ export async function TutorView() {
     topic: string;
     rawDateTime: Date;
     rate: number | null;
+    online: boolean;
+    meetingUrl: string | null;
   }[] = await getTutorSessions();
   const someData: {
     sessionId: number;

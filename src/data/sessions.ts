@@ -56,6 +56,10 @@ export const getStudentSessions = async () => {
       //dateString: capitalizeMonth(session.sessionDateTime.toLocaleDateString('es-ES', {day: '2-digit', month: 'short', year: 'numeric'})),
       //timeString: session.sessionDateTime.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }),
       place: tutoringSession.place || "",
+      online: tutoringSession.online,
+      // Como el contacto, el enlace solo se entrega con la sesión aceptada.
+      meetingUrl:
+        tutoringSession.status === "accepted" ? tutoringSession.meetingUrl : null,
       duration: tutoringSession.duration,
       price: Number(tutoringSession.price),
       topic: tutoringSession.topic,
@@ -121,6 +125,10 @@ export const getTutorSessions = async () => {
       sessionCourse: tutoringSession.course.name,
       rawDateTime: tutoringSession.sessionDateTime,
       place: tutoringSession.place || "",
+      online: tutoringSession.online,
+      // Como el contacto, el enlace solo se entrega con la sesión aceptada.
+      meetingUrl:
+        tutoringSession.status === "accepted" ? tutoringSession.meetingUrl : null,
       duration: tutoringSession.duration,
       price: Number(tutoringSession.price),
       topic: tutoringSession.topic,

@@ -10,6 +10,8 @@ import {
 } from "@/lib/mail";
 import { hasAcceptedConflict } from "@/lib/tutor-availability";
 import {
+  AcceptInPersonSchema,
+  AcceptOnlineSchema,
   RateSessionActionSchema,
   SessionIdSchema,
   SessionReportSchema,
@@ -117,11 +119,14 @@ export const cancelSession = async (
 
 /**
  * Aceptar o rechazar: solo el tutor, solo desde `requested` y con al menos
- * una hora de anticipación (la misma regla que muestra la tarjeta).
+ * una hora de anticipación (la misma regla que muestra la tarjeta). Al
+ * aceptar, el tutor confirma el lugar (presencial) o pega el enlace de la
+ * videollamada (online); `details` llega del cliente y se valida aquí.
  */
 const respondToSession = async (
   sessionId: number,
-  response: "accepted" | "rejected"
+  response: "accepted" | "rejected",
+  details?: unknown
 ): Promise<SessionActionResult> => {
   const session = await auth();
   if (!session?.user?.id) {
@@ -157,6 +162,17 @@ const respondToSession = async (
       };
     }
 
+    let acceptedDetails: { place: string } | { meetingUrl: string } | null = null;
+    if (response === "accepted") {
+      const parsedDetails = existingSession.online
+        ? AcceptOnlineSchema.safeParse(details)
+        : AcceptInPersonSchema.safeParse(details);
+      if (!parsedDetails.success) {
+        return { error: firstIssue(parsedDetails.error) };
+      }
+      acceptedDetails = parsedDetails.data;
+    }
+
     // Un tutor no puede estar en dos tutorías a la vez. La solicitud misma no
     // cuenta: todavía está en "requested".
     if (
@@ -177,7 +193,7 @@ const respondToSession = async (
         status: "requested",
         sessionDateTime: { gt: new Date(Date.now() + ONE_HOUR_MS) },
       },
-      data: { status: response },
+      data: { status: response, ...acceptedDetails },
     });
 
     if (count === 0) {
@@ -190,7 +206,8 @@ const respondToSession = async (
       existingSession.topic,
       existingSession.sessionDateTime,
       `${existingSession.student.firstname} ${existingSession.student.lastname}`,
-      response
+      response,
+      acceptedDetails ?? {}
     );
     if (!mail.ok) {
       console.error("[sessions] No se pudo avisar la respuesta del tutor", {
@@ -217,8 +234,9 @@ const respondToSession = async (
 };
 
 export const acceptSession = async (
-  sessionId: number
-): Promise<SessionActionResult> => respondToSession(sessionId, "accepted");
+  sessionId: number,
+  details: { place?: string; meetingUrl?: string }
+): Promise<SessionActionResult> => respondToSession(sessionId, "accepted", details);
 
 export const rejectSession = async (
   sessionId: number
