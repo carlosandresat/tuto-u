@@ -8,14 +8,25 @@ import { auth } from "@/auth";
 import { ACHIEVEMENT_IDS } from "@/lib/achievements";
 import { IndividualSessionActionSchema } from "@/schemas";
 import { getActiveMentorIds, resolveSessionPrice } from "@/lib/mentors";
-import { isSlotDeclared, slotCandidates } from "@/lib/tutor-availability";
+import {
+  getBusyIntervals,
+  hasAcceptedConflict,
+  isSlotDeclared,
+  listFreeSlots,
+} from "@/lib/tutor-availability";
+import { getTutorRatingSummaries } from "@/data/ratings";
+import { BOOKING_HORIZON_DAYS } from "@/lib/booking-rules";
+import type { CourseSlots, TutorOption } from "@/lib/slot-groups";
 import { allowsSessionMode, modalityMismatchMessage } from "@/lib/session-modality";
 
-export const getAvailableTutors = async (
-  courseId: number,
-  dayOfWeek: number,
-  timeSlot: number
-) => {
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * Horarios libres de los próximos BOOKING_HORIZON_DAYS días para un curso, con
+ * los tutores que lo dan. Solo aparecen los tutores con precios configurados y
+ * al menos un horario libre; nadie se ve a sí mismo como tutor.
+ */
+export const getCourseSlots = async (courseId: number): Promise<CourseSlots> => {
   const session = await auth();
 
   if (!session?.user?.id) {
@@ -23,68 +34,96 @@ export const getAvailableTutors = async (
   }
   const currentUserId = session.user.id;
 
+  if (!Number.isInteger(courseId) || courseId <= 0) {
+    throw new Error("Invalid course.");
+  }
+
   try {
-    const tutors = await db.tutorCourse.findMany({
+    const now = new Date();
+    const horizonEnd = new Date(now.getTime() + BOOKING_HORIZON_DAYS * MS_PER_DAY);
+
+    const rows = await db.tutorCourse.findMany({
       where: {
-        courseId: courseId,
-        // Nadie se ve a sí mismo como tutor disponible.
+        courseId,
         tutorId: { not: currentUserId },
-        tutor: {
-          availabilities: {
-            some: { OR: slotCandidates({ dayOfWeek, timeSlot }) },
-          },
-        },
+        tutor: { availabilities: { some: {} }, tutor_pricing: { some: {} } },
       },
       select: {
-        tutorId: true,
         tutor: {
           select: {
+            id: true,
             firstname: true,
             lastname: true,
-            id: true,
             description: true,
             image: true,
             sessionModality: true,
             tutor_pricing: {
-              select: {
-                duration: true,
-                price: true,
-              },
+              select: { duration: true, price: true },
+              orderBy: { duration: "asc" },
             },
+            availabilities: { select: { dayOfWeek: true, timeSlot: true } },
           },
         },
       },
     });
-    const course = await db.course.findUnique({
-      where: { id: courseId },
-      select: { isLeveling: true },
-    });
-    const mentorIds = await getActiveMentorIds(tutors.map((t) => t.tutor.id));
+    const tutorIds = rows.map((row) => row.tutor.id);
+    if (tutorIds.length === 0) {
+      return { tutors: [], slots: [] };
+    }
 
-    return tutors.map((tutorCourse) => {
-      const isMentor = mentorIds.has(tutorCourse.tutor.id);
+    const [course, mentorIds, ratings, busy] = await Promise.all([
+      db.course.findUnique({ where: { id: courseId }, select: { isLeveling: true } }),
+      getActiveMentorIds(tutorIds),
+      getTutorRatingSummaries(tutorIds),
+      getBusyIntervals(tutorIds, now, horizonEnd),
+    ]);
+
+    const tutorsBySlot = new Map<string, string[]>();
+    const tutors: TutorOption[] = [];
+
+    for (const { tutor } of rows) {
+      const free = listFreeSlots({
+        availability: tutor.availabilities,
+        busy: busy.get(tutor.id) ?? [],
+        now,
+      });
+      if (free.length === 0) continue;
+
+      for (const start of free) {
+        const key = start.toISOString();
+        tutorsBySlot.set(key, [...(tutorsBySlot.get(key) ?? []), tutor.id]);
+      }
+
+      const isMentor = mentorIds.has(tutor.id);
       // Solo informativo: el precio real lo vuelve a decidir resolveSessionPrice
       // al crear la sesión.
       const isFree = isMentor && !!course?.isLeveling;
-      return {
-        id: tutorCourse.tutor.id,
-        name: `${tutorCourse.tutor.firstname} ${tutorCourse.tutor.lastname}`,
-        nameInitials: `${tutorCourse.tutor.firstname?.charAt(
-          0
-        )}${tutorCourse.tutor.lastname?.charAt(0)}`,
-        image: tutorCourse.tutor.image,
-        pricing: tutorCourse.tutor.tutor_pricing.map((config) => ({
-          duration: config.duration,
-          price: isFree ? "0.00" : config.price.toNumber().toFixed(2), // Ensure the price is returned as a number, if necessary
-        })),
-        description: tutorCourse.tutor.description,
-        sessionModality: tutorCourse.tutor.sessionModality,
+      const summary = ratings.get(tutor.id);
+      tutors.push({
+        id: tutor.id,
+        name: `${tutor.firstname} ${tutor.lastname}`,
+        nameInitials: `${tutor.firstname?.charAt(0) ?? ""}${tutor.lastname?.charAt(0) ?? ""}`,
+        image: tutor.image,
+        description: tutor.description,
+        sessionModality: tutor.sessionModality,
         isMentor,
-      };
-    });
+        pricing: tutor.tutor_pricing.map((config) => ({
+          duration: config.duration,
+          price: isFree ? "0.00" : config.price.toNumber().toFixed(2),
+        })),
+        rating: summary?.rating ?? null,
+        reviews: summary?.reviews ?? 0,
+      });
+    }
+
+    const slots = Array.from(tutorsBySlot.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([start, ids]) => ({ start, tutorIds: ids }));
+
+    return { tutors, slots };
   } catch (error) {
-    console.error("Failed to fetch available tutors:", error);
-    throw new Error("Unable to fetch available tutors.");
+    console.error("Failed to fetch course slots:", error);
+    throw new Error("Unable to fetch course slots.");
   }
 };
 
@@ -121,6 +160,7 @@ export const requestIndividualSession = async (data: {
     return { error_message: "No puedes solicitarte una tutoría a ti mismo" };
   }
 
+  let createdId: number;
   try {
     // Nada de lo que elige el navegador se da por bueno: el tutor debe dar el
     // curso, aceptar la modalidad pedida y tener declarado ese horario.
@@ -157,6 +197,10 @@ export const requestIndividualSession = async (data: {
       };
     }
 
+    if (await hasAcceptedConflict(tutorId, sessionDateTime, duration)) {
+      return { error_message: "El tutor ya tiene una tutoría aceptada en ese horario" };
+    }
+
     // El precio lo decide el servidor (regla de mentores incluida); el `price`
     // que manda el cliente se ignora a propósito.
     const pricing = await resolveSessionPrice({ tutorId, courseId, duration });
@@ -165,7 +209,7 @@ export const requestIndividualSession = async (data: {
       return { error_message: pricing.error };
     }
 
-    await db.individualSession.create({
+    const created = await db.individualSession.create({
       data: { studentId: currentUserId,
         tutorId,
         courseId,
@@ -177,7 +221,9 @@ export const requestIndividualSession = async (data: {
         topic,
         price: pricing.price,
          status: "requested" },
+      select: { id: true },
     });
+    createdId = created.id;
   } catch (error) {
     console.error("Failed to create individual session:", error);
     return {
@@ -209,7 +255,7 @@ export const requestIndividualSession = async (data: {
   }
 
   revalidatePath("/home");
-  redirect("/home");
+  redirect(`/request/${createdId}`);
 };
 
 export const addNarcissismAchievement = async () => {

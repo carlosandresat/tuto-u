@@ -1,6 +1,11 @@
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { isActiveMentor } from "@/lib/mentors";
+import { getBusyIntervals, listFreeSlots } from "@/lib/tutor-availability";
+import { BOOKING_HORIZON_DAYS } from "@/lib/booking-rules";
+import { getTutorRatingSummaries } from "@/data/ratings";
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 export const getUserProfile = async (username: string) => {
     try{
@@ -90,20 +95,36 @@ export const getTutorFormData = async (username: string) => {
       return null;
     }
 
+    const now = new Date();
+    const horizonEnd = new Date(now.getTime() + BOOKING_HORIZON_DAYS * MS_PER_DAY);
+    const [busy, ratings, isMentor] = await Promise.all([
+      getBusyIntervals([user.id], now, horizonEnd),
+      getTutorRatingSummaries([user.id]),
+      isActiveMentor(user.id),
+    ]);
+    const freeSlots = listFreeSlots({
+      availability: user.availabilities,
+      busy: busy.get(user.id) ?? [],
+      now,
+    });
+    const summary = ratings.get(user.id);
+
     return {
       tutorId: user.id,
       name: `${user.firstname} ${user.lastname}`,
-      isMentor: await isActiveMentor(user.id),
+      isMentor,
+      image: user.image,
+      description: user.description,
+      rating: summary?.rating ?? null,
+      reviews: summary?.reviews ?? 0,
       sessionModality: user.sessionModality,
       courses: user.tutorCourses.map((tc) => ({
         id: tc.course.id,
         course: tc.course.name,
         isLeveling: tc.course.isLeveling,
       })),
-      availability: user.availabilities.map((a) => ({
-        dayOfWeek: a.dayOfWeek,
-        timeSlot: a.timeSlot,
-      })),
+      /** Horas de inicio libres (ISO UTC) de los próximos días. */
+      freeSlots: freeSlots.map((start) => start.toISOString()),
       pricing: user.tutor_pricing.map((p) => ({
         duration: p.duration,
         price: Number(p.price),

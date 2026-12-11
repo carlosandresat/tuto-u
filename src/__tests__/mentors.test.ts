@@ -27,7 +27,7 @@ vi.mock("@/lib/db", () => {
       },
       academicPeriod: { findMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
       userAchievement: { findMany: vi.fn(), createMany: vi.fn() },
-      individualSession: { create: vi.fn(), findFirst: vi.fn() },
+      individualSession: { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() },
       tutorCourse: { findFirst: vi.fn() },
       tutorAvailability: { findFirst: vi.fn() },
       $transaction: vi.fn(),
@@ -191,6 +191,8 @@ describe("programa de mentores", () => {
       } as any);
       vi.mocked(db.tutorAvailability.findFirst).mockResolvedValue({ id: 1 } as any);
       vi.mocked(db.individualSession.findFirst).mockResolvedValue(null);
+      vi.mocked(db.individualSession.findMany).mockResolvedValue([]);
+      vi.mocked(db.individualSession.create).mockResolvedValue({ id: 1 } as any);
 
       await requestIndividualSession({
         studentId: "student1",
@@ -206,6 +208,7 @@ describe("programa de mentores", () => {
 
       expect(db.individualSession.create).toHaveBeenCalledWith({
         data: expect.objectContaining({ studentId: "student1", price: 0, status: "requested" }),
+        select: { id: true },
       });
     });
   });

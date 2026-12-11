@@ -1,429 +1,312 @@
 "use client";
 
+import { useMemo, useState, useTransition } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { CalendarDays, Loader2 } from "lucide-react";
 import { toast } from "@/components/ui/use-toast";
 import { Button } from "@/components/ui/button";
 import {
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-} from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
-
-import { Checkbox } from "@/components/ui/checkbox";
-
-import { zodResolver } from "@hookform/resolvers/zod";
-import { format } from "date-fns";
-import { CalendarIcon } from "lucide-react";
-import { useForm } from "react-hook-form";
-import * as z from "zod";
-import { cn } from "@/lib/utils";
-import { Calendar } from "@/components/ui/calendar";
-import {
   Form,
   FormControl,
-  FormDescription,
   FormField,
   FormItem,
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
 import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
-import { ProfileSessionRequestSchema } from "@/schemas";
-import { useEffect, useState, useTransition } from "react";
-import { addNarcissismAchievement, requestIndividualSession } from "@/actions/session-request";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { MentorBadge, formatSessionPrice } from "@/components/mentor-badge";
 import { ModalityBadge } from "@/components/modality-badge";
-import {
-  forcedOnlineValue,
-  modalityMismatchMessage,
-  type SessionModality,
-} from "@/lib/session-modality";
-import {
-  APP_TIME_ZONE_LABEL,
-  appDateTimeToUtc,
-  getAppDayOfWeek,
-  getAppHour,
-  utcSlotToAppSlot,
-} from "@/lib/app-time";
+import { ChoiceButton } from "@/components/session-request/choice-button";
+import { SessionDetailsFields } from "@/components/session-request/details-fields";
+import { TutorAvatar, TutorRating } from "@/components/session-request/tutor-summary";
+import { addNarcissismAchievement, requestIndividualSession } from "@/actions/session-request";
+import { APP_TIME_ZONE_LABEL, formatAppClock, formatAppWeekdayDate } from "@/lib/app-time";
+import { BOOKING_HORIZON_DAYS } from "@/lib/booking-rules";
+import { buildSlotDays, formatDurationShort } from "@/lib/slot-groups";
+import type { SessionModality } from "@/lib/session-modality";
+import { SlotSessionRequestSchema, type SlotSessionRequest } from "@/schemas";
 
-interface FormData {
+/** Días con horarios que se muestran antes de pulsar "Ver más días". */
+const INITIAL_DAYS = 4;
+
+interface ProfileRequestFormProps {
   studentId: string;
   tutorId: string;
+  name: string;
+  image: string | null;
+  description: string | null;
   isMentor: boolean;
-  courses: { id: number; course: string; isLeveling: boolean }[];
-  availability: { dayOfWeek: number; timeSlot: number }[];
-  pricing: { duration: number; price: number }[];
+  rating: number | null;
+  reviews: number;
   sessionModality: SessionModality;
+  courses: { id: number; course: string; isLeveling: boolean }[];
+  pricing: { duration: number; price: number }[];
+  /** Horas de inicio libres (ISO UTC), calculadas por el servidor. */
+  freeSlots: string[];
 }
 
+/**
+ * Solicitud desde el perfil de un tutor: sus próximos horarios libres como
+ * botones; al tocar uno, una hoja inferior pide los detalles y confirma.
+ */
 export function ProfileRequestForm({
   studentId,
   tutorId,
+  name,
+  image,
+  description,
   isMentor,
-  courses,
-  availability,
-  pricing,
+  rating,
+  reviews,
   sessionModality,
-}: FormData) {
+  courses,
+  pricing,
+  freeSlots,
+}: ProfileRequestFormProps) {
   const [isPending, startTransition] = useTransition();
-  const [availableTimes, setAvailableTimes] = useState<number[] | undefined>();
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [showAllDays, setShowAllDays] = useState(false);
+  // Se fija una vez: los días se agrupan siempre desde el mismo "hoy".
+  const [now] = useState(() => new Date());
 
-  function formatDuration(duration: number) {
-    const hours = Math.floor(duration / 60);
-    const minutes = duration % 60;
-    if (hours === 0) {
-      return `${minutes} minutos`;
-    }
-    if (minutes === 0) {
-      // Return just the hours if there are no extra minutes
-      return `${hours} hora${hours > 1 ? "s" : ""}`;
-    } else {
-      // Convert the minutes to a decimal fraction
-      const decimal = minutes / 60;
-      return `${hours + decimal} horas`; // Adds the decimal to hours
-    }
-  }
-
-  // Con ONLINE o IN_PERSON el tutor fija la modalidad; con BOTH elige el estudiante.
-  // El servidor vuelve a comprobarla (requestIndividualSession).
-  const forcedOnline = forcedOnlineValue(sessionModality);
-  const modalityNotice = modalityMismatchMessage(sessionModality);
-
-  const form = useForm<z.infer<typeof ProfileSessionRequestSchema>>({
-    resolver: zodResolver(ProfileSessionRequestSchema),
+  const form = useForm<SlotSessionRequest>({
+    resolver: zodResolver(SlotSessionRequestSchema),
     defaultValues: {
+      course: courses.length === 1 ? courses[0].id.toString() : "",
+      slot: "",
+      tutor: tutorId,
+      duration: pricing.length === 1 ? pricing[0].duration.toString() : "",
+      topic: "",
       place: "",
-      isOnline: forcedOnline ?? false,
+      isOnline: false,
     },
   });
 
-  useEffect(() => {
-    if (forcedOnline !== null) {
-      form.setValue("isOnline", forcedOnline);
-    }
-  }, [forcedOnline, form]);
+  const courseValue = form.watch("course");
+  const slot = form.watch("slot");
+  const duration = form.watch("duration");
 
   // Solo para mostrar: el servidor vuelve a decidir el precio (resolveSessionPrice).
-  const selectedCourse = courses.find((c) => c.id.toString() === form.watch("course"));
+  const selectedCourse = courses.find((c) => c.id.toString() === courseValue);
   const isFree = isMentor && !!selectedCourse?.isLeveling;
-  const displayPrice = (price: number) => formatSessionPrice(isFree ? 0 : price);
+  const displayPricing = pricing.map((p) => ({ ...p, price: isFree ? 0 : p.price }));
+  const selectedPrice = displayPricing.find((p) => p.duration.toString() === duration);
 
-  // Horas de inicio que cubre la disponibilidad, como "día-hora" en hora de
-  // Ecuador. Cada fila UTC es un bloque de 2 h: cubre su hora y la siguiente,
-  // la misma regla que aplica el servidor (isSlotDeclared).
-  const coveredAppHours = new Set(
-    availability.flatMap((slot) =>
-      [0, 1].map((offset) => {
-        const app = utcSlotToAppSlot({
-          dayOfWeek: (slot.dayOfWeek + Math.floor((slot.timeSlot + offset) / 24)) % 7,
-          timeSlot: (slot.timeSlot + offset) % 24,
-        });
-        return `${app.dayOfWeek}-${app.timeSlot}`;
-      })
-    )
+  const daysWithSlots = useMemo(
+    () =>
+      buildSlotDays(
+        freeSlots.map((start) => ({ start })),
+        now,
+        BOOKING_HORIZON_DAYS
+      ).filter((day) => day.slots.length > 0),
+    [freeSlots, now]
   );
+  // Sin materias o sin precios no hay solicitud posible: el servidor la rechazaría.
+  const canRequest = courses.length > 0 && pricing.length > 0;
+  const visibleDays = showAllDays ? daysWithSlots : daysWithSlots.slice(0, INITIAL_DAYS);
 
-  /** Horas (0–23, Ecuador) en que se puede empezar el día elegido del calendario. */
-  const availableHoursOn = (date: Date) =>
-    Array.from({ length: 24 }, (_, hour) => appDateTimeToUtc(date, hour)).flatMap((at) =>
-      coveredAppHours.has(`${getAppDayOfWeek(at)}-${getAppHour(at)}`) ? [getAppHour(at)] : []
-    );
+  const openSlot = (start: string) => {
+    form.setValue("slot", start);
+    setSheetOpen(true);
+  };
 
-  function onSubmit(data: z.infer<typeof ProfileSessionRequestSchema>) {
+  function onSubmit(values: SlotSessionRequest) {
+    if (!selectedPrice) return;
     startTransition(async () => {
-      const price = pricing.find((p) => p.duration === Number(data.duration))?.price;
-      // `=== undefined`, no `!price`: 0 es un precio válido (sesión gratuita).
-      if (price === undefined) {
-        toast({
-          title: "Error",
-          description: "No se pudo encontrar el precio para la duración seleccionada",
-          variant: "destructive",
-        });
-        return;
-      }
-      // La hora elegida es de Ecuador, no del navegador.
-      const [hours, minutes] = data.time.split(":").map(Number);
-      const datetime = appDateTimeToUtc(data.date, hours, minutes);
-      const formattedData = {
-        studentId,
-        tutorId,
-        courseId: parseInt(data.course),
-        sessionDateTime: datetime.toISOString(),
-        duration: parseInt(data.duration),
-        price,
-        place: data.isOnline
-          ? "Virtual"
-          : data.place !== undefined && data.place !== ""
-          ? data.place
-          : "A disposición del tutor",
-        online: data.isOnline,
-        topic: data.topic,
-      };
-
       if (tutorId === studentId) {
         const res = await addNarcissismAchievement();
         if (res.message !== undefined) {
-          toast({
-            title: "WTF",
-            description: res.message,
-          });
+          toast({ title: "Logro obtenido", description: res.message });
         } else if (res.error_message) {
           toast({ title: "Error", description: res.error_message });
         }
-      } else {
-        const res = await requestIndividualSession(formattedData);
-        // `error`: sin sesión activa; `error_message`: validación o reglas del servidor.
-        const errorMessage = res?.error_message ?? res?.error;
-        if (errorMessage) {
-          toast({
-            title: "Error",
-            description: errorMessage,
-          });
-        }
+        return;
+      }
+
+      const res = await requestIndividualSession({
+        studentId,
+        tutorId,
+        courseId: Number(values.course),
+        sessionDateTime: values.slot,
+        duration: Number(values.duration),
+        price: selectedPrice.price,
+        place: values.isOnline ? "Virtual" : values.place?.trim() || "A disposición del tutor",
+        online: values.isOnline,
+        topic: values.topic,
+      });
+      // Si todo sale bien, el servidor redirige a la confirmación.
+      const errorMessage = res?.error_message ?? res?.error;
+      if (errorMessage) {
+        toast({ title: "No se envió la solicitud", description: errorMessage, variant: "destructive" });
       }
     });
   }
 
   return (
     <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col gap-8">
+      <div className="flex w-full max-w-2xl flex-col gap-6">
+        <div className="flex items-start gap-4 rounded-lg border p-4">
+          <TutorAvatar image={image} initials={initialsOf(name)} className="size-16" />
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <span className="flex flex-wrap items-center gap-1.5 text-lg font-semibold">
+              {name}
+              {isMentor && <MentorBadge />}
+            </span>
+            <TutorRating rating={rating} reviews={reviews} />
+            <ModalityBadge modality={sessionModality} className="self-start" />
+            {description && <p className="text-sm text-muted-foreground">{description}</p>}
+          </div>
+        </div>
+
         {isMentor && (
-          <div className="flex flex-wrap items-center gap-2 rounded-md border p-4 text-sm text-muted-foreground">
-            <MentorBadge />
+          <p className="text-sm text-muted-foreground">
             Este tutor es mentor: sus tutorías de nivelación son gratuitas.
-          </div>
+          </p>
         )}
-        {modalityNotice && (
-          <div className="flex flex-wrap items-center gap-2 rounded-md border p-4 text-sm text-muted-foreground">
-            <ModalityBadge modality={sessionModality} />
-            {modalityNotice}.
-          </div>
-        )}
-        <FormField
-          control={form.control}
-          name="course"
-          render={({ field, formState }) => (
-            <FormItem className="flex flex-col">
-              <FormLabel>Curso</FormLabel>
-              <FormControl>
-                <Select
-                  onValueChange={field.onChange}
-                  defaultValue={field.value}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Selecciona una asignatura" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {courses
-                      .sort((a, b) => a.course.localeCompare(b.course))
-                      .map((row) => (
-                        <SelectItem
-                          value={row.id.toString()}
-                          key={row.id.toString()}
-                        >
-                          {row.course}
-                        </SelectItem>
-                      ))}
-                  </SelectContent>
-                </Select>
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
 
-        <div className="flex gap-6 flex-col md:flex-row">
-          <FormField
-            control={form.control}
-            name="date"
-            render={({ field }) => (
-              <FormItem className="flex flex-col w-full">
-                <FormLabel>Fecha</FormLabel>
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <FormControl>
-                      <Button
-                        variant={"outline"}
-                        className={cn(
-                          "w-full pl-3 text-left font-normal",
-                          !field.value && "text-muted-foreground"
-                        )}
+        <section aria-labelledby="profile-slots" className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="profile-slots" className="text-base font-semibold">
+              Próximos horarios libres
+            </h2>
+            <span className="text-xs text-muted-foreground">{APP_TIME_ZONE_LABEL}</span>
+          </div>
+          {!canRequest ? (
+            <p className="rounded-md border p-4 text-sm text-muted-foreground">
+              {name} todavía no configuró sus materias o precios, así que no puede recibir
+              solicitudes.
+            </p>
+          ) : daysWithSlots.length === 0 ? (
+            <p className="rounded-md border p-4 text-sm text-muted-foreground">
+              {name} no tiene horarios libres en los próximos {BOOKING_HORIZON_DAYS} días.
+            </p>
+          ) : (
+            <>
+              {visibleDays.map((day) => (
+                <div key={day.key} className="flex flex-col gap-2">
+                  <h3 className="text-sm font-medium first-letter:uppercase">
+                    {formatAppWeekdayDate(day.slots[0].start)}
+                  </h3>
+                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                    {day.slots.map((s) => (
+                      <ChoiceButton
+                        key={s.start}
+                        selected={s.start === slot && sheetOpen}
+                        onClick={() => openSlot(s.start)}
+                        className="font-semibold"
                       >
-                        {field.value ? (
-                          format(field.value, "dd/MM/y")
-                        ) : (
-                          <span>Escoge una fecha</span>
-                        )}
-                        <CalendarIcon className="ml-auto h-4 w-4 opacity-50" />
-                      </Button>
-                    </FormControl>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-auto p-0" align="start">
-                    <Calendar
-                      mode="single"
-                      selected={field.value}
-                      onSelect={async (e) => {
-                        field.onChange(e);
-                        form.setValue("time", "");
-                        setAvailableTimes(e ? availableHoursOn(e) : undefined);
-                      }}
-                      disabled={(date) => {
-                        const yesterday = new Date();
-                        yesterday.setDate(yesterday.getDate() - 1);
-                        return date < yesterday;
-                      }}
-                      initialFocus
-                    />
-                  </PopoverContent>
-                </Popover>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="time"
-            render={({ field }) => (
-              <FormItem className="flex flex-col w-full">
-                <FormLabel>Hora</FormLabel>
-                <FormControl>
-                  <Select
-                    onValueChange={async (e) => {
-                      field.onChange(e);
-                    }}
-                    value={field.value}
-                    disabled={
-                      !form.watch("date") || availableTimes?.length === 0
-                    }
-                  >
-                    <SelectTrigger>
-                      <SelectValue
-                        placeholder={
-                          availableTimes?.length === 0
-                            ? "No hay horario disponible este día"
-                            : "Selecciona una hora"
-                        }
-                      />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {availableTimes?.map((time) => (
-                        <SelectItem
-                          value={time.toString().padStart(2, "0") + ":00"}
-                          key={time}
-                        >
-                          {time.toString().padStart(2, "0") + ":00"}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </FormControl>
-                <FormDescription>{APP_TIME_ZONE_LABEL}</FormDescription>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-        </div>
-        <div className="flex gap-6 flex-col items-center md:flex-row">
-          <FormField
-            control={form.control}
-            name="duration"
-            render={({ field }) => (
-              <FormItem className="flex flex-col w-full">
-                <FormLabel>Duración</FormLabel>
-                <FormControl>
-                  <Select onValueChange={field.onChange} value={field.value}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Selecciona una duración" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {pricing.map((row) => (
-                        <SelectItem value={row.duration.toString()} key={row.duration}>
-                          {formatDuration(row.duration)} · {displayPrice(row.price)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="isOnline"
-            render={({ field }) => (
-              <FormItem className="flex flex-row items-start gap-3 rounded-md border p-4 w-full">
-                {/* `disabled` solo en el Checkbox, no en el campo de RHF: así
-                    el valor fijado por la modalidad se sigue enviando. */}
-                <FormControl>
-                  <Checkbox
-                    checked={field.value}
-                    onCheckedChange={field.onChange}
-                    disabled={forcedOnline !== null}
-                  ></Checkbox>
-                </FormControl>
-                <div className="space-y-1 leading-none">
-                  <FormLabel>Online</FormLabel>
-                  <FormDescription>
-                    Si seleccionas esta opción, el tutor te enviará un enlace de
-                    Zoom para la tutoría.
-                  </FormDescription>
+                        {formatAppClock(s.start)}
+                      </ChoiceButton>
+                    ))}
+                  </div>
                 </div>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-        </div>
-
-        <FormField
-          control={form.control}
-          name="topic"
-          render={({ field }) => (
-            <FormItem className="flex flex-col">
-              <FormLabel>Tema</FormLabel>
-              <FormControl>
-                <Textarea {...field} placeholder="Detalla tu tema de interés" />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="place"
-          render={({ field }) => (
-            <FormItem
-              className={cn(
-                "flex flex-col",
-                form.watch("isOnline") && "invisible"
+              ))}
+              {daysWithSlots.length > INITIAL_DAYS && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-11 self-start"
+                  onClick={() => setShowAllDays((v) => !v)}
+                >
+                  {showAllDays ? "Ver menos días" : "Ver más días"}
+                </Button>
               )}
-            >
-              <FormLabel>Lugar</FormLabel>
-              <FormControl>
-                <Textarea
-                  {...field}
-                  placeholder="Segundo piso de la biblioteca, sala de estudios 3, departamento G-201, etc."
-                  disabled={form.watch("isOnline")}
-                />
-              </FormControl>
-              <FormDescription>
-                Si no tienes un lugar específico, puedes dejar este campo en
-                blanco y el tutor responderá con una sugerencia.
-              </FormDescription>
-              <FormMessage />
-            </FormItem>
+            </>
           )}
-        />
-        <Button className="w-full md:w-max" type="submit" disabled={isPending}>
-          Solicitar tutoría
-        </Button>
-      </form>
+        </section>
+      </div>
+
+      <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
+        <SheetContent
+          side="bottom"
+          className="mx-auto max-h-[90dvh] max-w-lg overflow-y-auto rounded-t-xl p-5"
+        >
+          <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col gap-5">
+            <SheetHeader className="text-left">
+              <SheetTitle>Confirmar solicitud</SheetTitle>
+              <SheetDescription>Revisa los detalles antes de enviarla a {name}.</SheetDescription>
+            </SheetHeader>
+
+            {slot && (
+              <div className="flex items-center gap-3 rounded-md bg-muted p-3">
+                <CalendarDays className="size-5 shrink-0" aria-hidden />
+                <div className="flex flex-col">
+                  <span className="block font-semibold first-letter:uppercase">
+                    {formatAppWeekdayDate(slot)} · {formatAppClock(slot)}
+                  </span>
+                  <span className="text-sm text-muted-foreground">{APP_TIME_ZONE_LABEL}</span>
+                </div>
+              </div>
+            )}
+            <FormField control={form.control} name="slot" render={() => <FormMessage />} />
+
+            <FormField
+              control={form.control}
+              name="course"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Materia</FormLabel>
+                  <Select onValueChange={field.onChange} value={field.value}>
+                    <FormControl>
+                      <SelectTrigger className="h-11 text-base md:text-sm">
+                        <SelectValue placeholder="Selecciona una materia" />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      {courses.map((c) => (
+                        <SelectItem key={c.id} value={c.id.toString()}>
+                          {c.course}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <SessionDetailsFields
+              form={form}
+              sessionModality={sessionModality}
+              pricing={displayPricing}
+            />
+
+            <p className="text-xs text-muted-foreground">
+              {name.split(" ")[0]} puede aceptar hasta 1 hora antes de la sesión. Te avisaremos
+              por correo cuando responda.
+            </p>
+            <Button type="submit" size="lg" className="h-12 w-full text-base" disabled={isPending}>
+              {isPending && <Loader2 className="animate-spin" aria-hidden />}
+              Enviar solicitud
+              {selectedPrice &&
+                ` · ${formatDurationShort(selectedPrice.duration)} · ${formatSessionPrice(selectedPrice.price)}`}
+            </Button>
+          </form>
+        </SheetContent>
+      </Sheet>
     </Form>
   );
+}
+
+function initialsOf(name: string): string {
+  return name
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part.charAt(0))
+    .join("");
 }
