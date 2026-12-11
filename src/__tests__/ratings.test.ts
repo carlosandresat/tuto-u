@@ -2,11 +2,12 @@ import { vi, describe, it, expect, beforeEach } from "vitest";
 import { db } from "@/lib/db";
 import { auth } from "@/auth";
 import { getActiveMentorIds } from "@/lib/mentors";
-import { getRatedStudents, getRatedTutors } from "@/data/ratings";
+import { getRatedStudents, getRatedTutors, getTutorRatingSummaries } from "@/data/ratings";
 
 vi.mock("@/lib/db", () => ({
   db: {
     user: { findMany: vi.fn() },
+    individualSession: { groupBy: vi.fn() },
   },
 }));
 
@@ -105,5 +106,37 @@ describe("Promedios públicos de calificación", () => {
         { id: "s1", student: "Ana Alumna", pic_url: "a.png", rating: 4.5, nreviews: 2 },
       ]);
     });
+  });
+});
+
+describe("getTutorRatingSummaries", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(auth).mockResolvedValue({ user: { id: "user123" } } as any);
+  });
+
+  it("debería rechazar sin sesión activa", async () => {
+    vi.mocked(auth).mockResolvedValue(null as any);
+
+    await expect(getTutorRatingSummaries(["tutor1"])).rejects.toThrow();
+    expect(db.individualSession.groupBy).not.toHaveBeenCalled();
+  });
+
+  it("no debería consultar la base sin tutores", async () => {
+    expect(await getTutorRatingSummaries([])).toEqual(new Map());
+    expect(db.individualSession.groupBy).not.toHaveBeenCalled();
+  });
+
+  it("debería promediar solo las sesiones que cuentan, por tutor", async () => {
+    vi.mocked(db.individualSession.groupBy).mockResolvedValue([
+      { tutorId: "tutor1", _avg: { studentRating: "4.5" }, _count: { studentRating: 2 } },
+    ] as any);
+
+    const result = await getTutorRatingSummaries(["tutor1", "tutor2"]);
+
+    const args = vi.mocked(db.individualSession.groupBy).mock.calls[0][0] as any;
+    expect(args.where.tutorId).toEqual({ in: ["tutor1", "tutor2"] });
+    expectCountedFilter(args.where, "studentRating");
+    expect(result).toEqual(new Map([["tutor1", { rating: 4.5, reviews: 2 }]]));
   });
 });

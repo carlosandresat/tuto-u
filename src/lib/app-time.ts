@@ -103,3 +103,25 @@ export function formatAppDate(date: Date | string): string {
     year: "numeric",
   });
 }
+
+/** "2026-12-17" — día del calendario en Ecuador; sirve de clave para agrupar. */
+export function getAppDateKey(date: Date | string): string {
+  return toAppWallClock(date).toISOString().slice(0, 10);
+}
+
+/** "16:00" — hora en formato de 24 h, huso fijo. */
+export function formatAppClock(date: Date | string): string {
+  return toAppWallClock(date).toISOString().slice(11, 16);
+}
+
+/** "jueves 17 de diciembre" — día de la semana y fecha, huso fijo. */
+export function formatAppWeekdayDate(date: Date | string): string {
+  return new Date(date)
+    .toLocaleDateString("es-ES", {
+      timeZone: APP_TIME_ZONE,
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+    })
+    .replace(",", "");
+}
