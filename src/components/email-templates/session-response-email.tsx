@@ -74,6 +74,12 @@ const SessionResponseEmail = ({
           </Section>
           {response === "accepted" ? (
             <Text style={text}>
+              Adjuntamos la tutoría como evento: ábrelo para agregarla a tu
+              calendario, con avisos 1 día y 2 horas antes.
+            </Text>
+          ) : null}
+          {response === "accepted" ? (
+            <Text style={text}>
               Por favor, no olvides calificar la sesión dentro de las 24 horas
               posteriores a la misma. ¡Gracias!
             </Text>

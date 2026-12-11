@@ -8,7 +8,11 @@ vi.mock("resend", () => ({
   },
 }));
 
-import { sendVerificationCodeEmail, sessionCancelNotificationEmail } from "@/lib/mail";
+import {
+  sendVerificationCodeEmail,
+  sessionCancelNotificationEmail,
+  sessionResponseNotificationEmail,
+} from "@/lib/mail";
 
 describe("sendEmail (vía los helpers de mail.ts)", () => {
   beforeEach(() => {
@@ -47,5 +51,17 @@ describe("sendEmail (vía los helpers de mail.ts)", () => {
     );
 
     expect(result).toEqual({ ok: false, error: "Fallo al renderizar" });
+  });
+
+  it("debería mandar los adjuntos solo cuando hay alguno", async () => {
+    sendMock.mockResolvedValue({ data: { id: "abc" }, error: null });
+    const date = new Date("2026-12-17T21:00:00Z");
+    const ics = { filename: "tutoria-7.ics", content: "BEGIN:VCALENDAR" };
+
+    await sessionResponseNotificationEmail("ana@yachaytech.edu.ec", "Tito", "Integrales", date, "Ana", "accepted", { place: "Biblioteca" }, [ics]);
+    await sessionResponseNotificationEmail("ana@yachaytech.edu.ec", "Tito", "Integrales", date, "Ana", "rejected");
+
+    expect(sendMock.mock.calls[0][0].attachments).toEqual([ics]);
+    expect(sendMock.mock.calls[1][0]).not.toHaveProperty("attachments");
   });
 });

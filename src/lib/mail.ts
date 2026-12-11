@@ -22,10 +22,14 @@ const shouldBypassEmail = isDev && !enableEmailInDev;
  */
 export type EmailResult = { ok: true } | { ok: false; error: string };
 
+/** Archivo adjunto en texto (p. ej. un .ics). */
+export type EmailAttachment = { filename: string; content: string };
+
 const sendEmail = async (payload: {
   to: string;
   subject: string;
   react: React.ReactElement;
+  attachments?: EmailAttachment[];
   devLogContext?: Record<string, any>;
 }): Promise<EmailResult> => {
   if (shouldBypassEmail) {
@@ -39,6 +43,9 @@ const sendEmail = async (payload: {
         console.log(`  - ${key}: ${value}`);
       }
     }
+    for (const attachment of payload.attachments ?? []) {
+      console.log(`Attachment: ${attachment.filename} (${attachment.content.length} chars)`);
+    }
     console.log("==================================================\n");
     return { ok: true };
   }
@@ -49,6 +56,7 @@ const sendEmail = async (payload: {
       to: payload.to,
       subject: payload.subject,
       react: payload.react,
+      ...(payload.attachments?.length ? { attachments: payload.attachments } : {}),
     });
 
     if (error) {
@@ -110,7 +118,9 @@ export const sessionResponseNotificationEmail = async (
   studentName: string,
   response: string,
   // Lugar confirmado o enlace de la videollamada, solo cuando se acepta.
-  details: { place?: string; meetingUrl?: string } = {}
+  details: { place?: string; meetingUrl?: string } = {},
+  // El .ics de la sesión aceptada.
+  attachments: EmailAttachment[] = []
 ) => {
   // Use Intl.DateTimeFormat to format the date
   const formattedDate = date.toLocaleString('es-US', {
@@ -132,6 +142,7 @@ export const sessionResponseNotificationEmail = async (
     to: email,
     subject: `Tutoría ${response === "accepted" ? "aceptada" : "rechazada"}`,
     react: SessionResponseEmail({tutorName, studentName, sessionDate: capitalizeFirstLetter(formattedDate), sessionTime: formattedTime, topic, response, place: details.place, meetingUrl: details.meetingUrl}),
+    attachments,
     devLogContext: {
       tutorName,
       studentName,
