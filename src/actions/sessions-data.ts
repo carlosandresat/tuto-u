@@ -8,6 +8,7 @@ import {
   sessionResponseNotificationEmail,
   sessionCancelNotificationEmail,
 } from "@/lib/mail";
+import { hasAcceptedConflict } from "@/lib/tutor-availability";
 import {
   RateSessionActionSchema,
   SessionIdSchema,
@@ -24,6 +25,8 @@ const UNAUTHORIZED_ERROR = "Debes iniciar sesión para realizar esta acción.";
 const INVALID_SESSION_ERROR = "Sesión inválida.";
 const NOT_FOUND_ERROR = "Sesión no encontrada.";
 const UNAVAILABLE_ERROR = "La sesión ya no está disponible para esta acción.";
+const CONFLICT_ERROR =
+  "Ya aceptaste otra tutoría que se cruza con este horario. Cancélala o rechaza esta solicitud.";
 
 const ONE_HOUR_MS = 60 * 60 * 1000;
 
@@ -152,6 +155,19 @@ const respondToSession = async (
             ? "No tienes permiso de aceptar esta sesión."
             : "No tienes permiso para rechazar esta sesión.",
       };
+    }
+
+    // Un tutor no puede estar en dos tutorías a la vez. La solicitud misma no
+    // cuenta: todavía está en "requested".
+    if (
+      response === "accepted" &&
+      (await hasAcceptedConflict(
+        currentUserId,
+        existingSession.sessionDateTime,
+        existingSession.duration
+      ))
+    ) {
+      return { error: CONFLICT_ERROR };
     }
 
     const { count } = await db.individualSession.updateMany({
