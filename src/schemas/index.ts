@@ -1,18 +1,7 @@
 import * as z from "zod";
 import { format } from "date-fns";
-import { appDateTimeToUtc } from "@/lib/app-time";
 import { SESSION_MODALITIES } from "@/lib/session-modality";
-
-const MIN_ADVANCE_MS = 8 * 60 * 60 * 1000;
-
-/**
- * `date` es el día pulsado en el calendario y `time` ("HH:MM") es hora de
- * Ecuador: la interfaz siempre pide la hora en ese huso (ver app-time.ts).
- */
-const hasMinimumAdvance = (date: Date, time: string) => {
-  const [hours, minutes] = time.split(":").map(Number);
-  return appDateTimeToUtc(date, hours, minutes).getTime() >= Date.now() + MIN_ADVANCE_MS;
-};
+import { MIN_ADVANCE_MS } from "@/lib/booking-rules";
 
 export const LoginSchema = z.object({
   email: z
@@ -89,43 +78,34 @@ export const UserAvailabilitySchema = z.object({
   sundayAvailability: z.array(z.string()),
 });
 
-export const IndividualSessionRequestSchema = z
+/**
+ * Formulario de solicitud: `slot` es el instante UTC (ISO) de un horario libre
+ * que devolvió el servidor, así que el navegador no convierte husos horarios.
+ */
+export const SlotSessionRequestSchema = z
   .object({
-    date: z.date({
-      required_error: "Tienes que escoger una fecha.",
-    }),
-    course: z.string({
-      required_error: "Tienes que escoger un curso.",
-    }),
-    time: z
-      .string({
-        required_error: "Tienes que escoger una hora.",
-      })
-      .min(4, "Debes ingresar una hora válida"),
-    tutor: z
-      .string({
-        required_error: "Tienes que escoger un tutor.",
-      })
-      .min(1, "Tienes que escoger un tutor."),
-    duration: z.string({
-      required_error: "Tienes que escoger una duración.",
-    }).min(1, "Tienes que escoger una duración"),
+    course: z.string().min(1, "Tienes que escoger un curso."),
+    slot: z.string().min(1, "Tienes que escoger un horario."),
+    tutor: z.string().min(1, "Tienes que escoger un tutor."),
+    duration: z.string().min(1, "Tienes que escoger una duración."),
     topic: z
       .string({
         required_error: "Tienes que ingresar un tema.",
       })
       .min(5, "Mínimo 5 caracteres")
       .max(100, "Máximo 100 caracteres"),
-    place: z.string().optional(),
+    place: z.string().max(100, "Máximo 100 caracteres").optional(),
     isOnline: z.boolean(),
   })
   .refine(
-    (schema) => hasMinimumAdvance(schema.date, schema.time),
+    (schema) => !schema.slot || Date.parse(schema.slot) >= Date.now() + MIN_ADVANCE_MS,
     {
       message: "Debes solicitar la tutoría con 8 horas de anticipación",
-      path: ["time"],
+      path: ["slot"],
     }
   );
+
+export type SlotSessionRequest = z.infer<typeof SlotSessionRequestSchema>;
 
 export const RateSessionSchema = z.object({
   rate: z.number().min(0).max(5).multipleOf(0.5),
@@ -147,8 +127,7 @@ export const IndividualSessionActionSchema = z
   })
   .refine(
     (schema) => {
-      const minAdvanceTime = Date.now() + 8 * 60 * 60 * 1000; // 8h en ms
-      return new Date(schema.sessionDateTime).getTime() >= minAdvanceTime;
+      return new Date(schema.sessionDateTime).getTime() >= Date.now() + MIN_ADVANCE_MS;
     },
     {
       message: "Debes solicitar la tutoría con 8 horas de anticipación",
@@ -213,41 +192,6 @@ export const TutorAvailabilityEntriesSchema = z
     (entries) =>
       new Set(entries.map((e) => e.dayOfWeek * 24 + e.timeSlot)).size === entries.length,
     { message: "Hay horarios repetidos" }
-  );
-
-export const ProfileSessionRequestSchema = z
-  .object({
-    date: z.date({
-      required_error: "Tienes que escoger una fecha.",
-    }),
-    course: z.string({
-      required_error: "Tienes que escoger un curso.",
-    }),
-    time: z
-      .string({
-        required_error: "Tienes que escoger una hora.",
-      })
-      .min(4, "Debes ingresar una hora válida"),
-    duration: z
-      .string({
-        required_error: "Tienes que escoger una duración.",
-      })
-      .min(1, "Tienes que escoger una duración"),
-    topic: z
-      .string({
-        required_error: "Tienes que ingresar un tema.",
-      })
-      .min(5, "Mínimo 5 caracteres")
-      .max(100, "Máximo 100 caracteres"),
-    place: z.string().optional(),
-    isOnline: z.boolean(),
-  })
-  .refine(
-    (schema) => hasMinimumAdvance(schema.date, schema.time),
-    {
-      message: "Debes solicitar la tutoría con 8 horas de anticipación",
-      path: ["time"],
-    }
   );
 
 export const ResetSchema = z.object({

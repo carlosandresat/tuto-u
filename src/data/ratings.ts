@@ -119,6 +119,34 @@ export const getRatedStudents = async () => {
   }
 };
 
+/**
+ * Promedio público y número de calificaciones de cada tutor, con la misma
+ * regla que `getRatedTutors`. Un tutor sin calificaciones no aparece.
+ */
+export const getTutorRatingSummaries = async (
+  tutorIds: string[]
+): Promise<Map<string, { rating: number; reviews: number }>> => {
+  const session = await auth();
+  if (!session?.user?.id) {
+    throw new Error("You must be signed in to perform this action");
+  }
+  if (tutorIds.length === 0) return new Map();
+
+  const rows = await db.individualSession.groupBy({
+    by: ["tutorId"],
+    where: { tutorId: { in: tutorIds }, ...countedSessionWhere("studentRating") },
+    _avg: { studentRating: true },
+    _count: { studentRating: true },
+  });
+
+  return new Map(
+    rows.map((row) => [
+      row.tutorId,
+      { rating: Number(row._avg.studentRating ?? 0), reviews: row._count.studentRating },
+    ])
+  );
+};
+
 function calculateAverage(ratings: number[]): number {
   return ratings.reduce((acc, cur) => acc + cur, 0) / ratings.length;
 }

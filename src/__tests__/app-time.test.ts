@@ -9,6 +9,9 @@ import {
   appDateTimeToUtc,
   getAppDayOfWeek,
   getAppHour,
+  getAppDateKey,
+  formatAppClock,
+  formatAppWeekdayDate,
 } from "@/lib/app-time";
 
 // Normaliza espacios NBSP/narrow que algunas versiones de ICU insertan entre
@@ -89,6 +92,23 @@ describe("lib/app-time", () => {
       const instant = new Date("2026-11-09T03:00:00Z"); // domingo 22:00 en Ecuador
       expect(getAppDayOfWeek(instant)).toBe(0);
       expect(getAppHour(instant)).toBe(22);
+    });
+  });
+
+  describe("getAppDateKey / formatAppClock / formatAppWeekdayDate", () => {
+    // Jueves 17 de diciembre de 2026, 22:00 en Ecuador = viernes 03:00 UTC.
+    const instant = "2026-12-18T03:00:00.000Z";
+
+    it("debería usar el día de Ecuador, no el de UTC", () => {
+      expect(getAppDateKey(instant)).toBe("2026-12-17");
+    });
+
+    it("debería formatear la hora en 24 h", () => {
+      expect(formatAppClock(instant)).toBe("22:00");
+    });
+
+    it("debería nombrar el día de la semana y la fecha en Ecuador", () => {
+      expect(formatAppWeekdayDate(instant)).toBe("jueves 17 de diciembre");
     });
   });
 });

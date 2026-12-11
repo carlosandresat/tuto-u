@@ -4,9 +4,15 @@ import { auth } from "@/auth";
 import { resolveSessionPrice, getActiveMentorIds } from "@/lib/mentors";
 import { newSessionTutorNotificationEmail } from "@/lib/mail";
 import { redirect } from "next/navigation";
-import { isSlotDeclared, slotCandidates } from "@/lib/tutor-availability";
+import {
+  isSlotDeclared,
+  listFreeSlots,
+  overlapsBusy,
+  slotCandidates,
+} from "@/lib/tutor-availability";
+import { getTutorRatingSummaries } from "@/data/ratings";
 import { appDateTimeToUtc, appSlotToUtcSlot, getAppDayOfWeek, getAppHour } from "@/lib/app-time";
-import { getAvailableTutors, requestIndividualSession } from "@/actions/session-request";
+import { getCourseSlots, requestIndividualSession } from "@/actions/session-request";
 import type { SessionModality } from "@/lib/session-modality";
 
 vi.mock("@/lib/db", () => ({
@@ -15,7 +21,7 @@ vi.mock("@/lib/db", () => ({
     course: { findUnique: vi.fn() },
     tutorCourse: { findFirst: vi.fn(), findMany: vi.fn() },
     tutorAvailability: { findFirst: vi.fn() },
-    individualSession: { findFirst: vi.fn(), create: vi.fn() },
+    individualSession: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn() },
   },
 }));
 
@@ -25,6 +31,7 @@ vi.mock("@/lib/mentors", () => ({
   getActiveMentorIds: vi.fn(),
 }));
 vi.mock("@/lib/mail", () => ({ newSessionTutorNotificationEmail: vi.fn() }));
+vi.mock("@/data/ratings", () => ({ getTutorRatingSummaries: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 
@@ -138,6 +145,8 @@ describe("Server Actions - requestIndividualSession", () => {
     vi.mocked(db.tutorCourse.findFirst).mockResolvedValue(tutorCourseWith("BOTH"));
     vi.mocked(db.tutorAvailability.findFirst).mockResolvedValue({ id: 1 } as any);
     vi.mocked(db.individualSession.findFirst).mockResolvedValue(null);
+    vi.mocked(db.individualSession.findMany).mockResolvedValue([]);
+    vi.mocked(db.individualSession.create).mockResolvedValue({ id: 42 } as any);
     vi.mocked(resolveSessionPrice).mockResolvedValue({ price: 5 } as any);
     vi.mocked(db.user.findUnique).mockResolvedValue(null);
     vi.mocked(newSessionTutorNotificationEmail).mockResolvedValue({ ok: true });
@@ -210,6 +219,37 @@ describe("Server Actions - requestIndividualSession", () => {
     expect(db.individualSession.create).not.toHaveBeenCalled();
   });
 
+  it("debería rechazar un horario que choca con una sesión aceptada del tutor", async () => {
+    // Sesión aceptada de 2 h que empezó una hora antes (09:00 en Ecuador).
+    vi.mocked(db.individualSession.findMany).mockResolvedValue([
+      { tutorId: "tutor1", sessionDateTime: new Date("2026-11-16T14:00:00.000Z"), duration: 120 },
+    ] as any);
+
+    const result = await request();
+
+    expect(db.individualSession.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ tutorId: { in: ["tutor1"] }, status: "accepted" }),
+      })
+    );
+    expect(result).toEqual({
+      error_message: "El tutor ya tiene una tutoría aceptada en ese horario",
+    });
+    expect(db.individualSession.create).not.toHaveBeenCalled();
+  });
+
+  it("debería aceptar un horario justo después de una sesión aceptada", async () => {
+    // Sesión aceptada de 1 h que termina a las 10:00 en Ecuador.
+    vi.mocked(db.individualSession.findMany).mockResolvedValue([
+      { tutorId: "tutor1", sessionDateTime: new Date("2026-11-16T14:00:00.000Z"), duration: 60 },
+    ] as any);
+
+    const result = await request();
+
+    expect(result).toBeUndefined();
+    expect(db.individualSession.create).toHaveBeenCalled();
+  });
+
   it("debería devolver el mensaje del primer error de validación", async () => {
     const result = await request({ topic: "x".repeat(101) });
 
@@ -251,7 +291,7 @@ describe("Server Actions - requestIndividualSession", () => {
     );
     expect(consoleError).toHaveBeenCalled();
     expect(result).toBeUndefined();
-    expect(redirect).toHaveBeenCalledWith("/home");
+    expect(redirect).toHaveBeenCalledWith("/request/42");
   });
 
   it("debería confirmar la solicitud aunque el correo al tutor lance", async () => {
@@ -261,7 +301,7 @@ describe("Server Actions - requestIndividualSession", () => {
     const result = await request();
 
     expect(result).toBeUndefined();
-    expect(redirect).toHaveBeenCalledWith("/home");
+    expect(redirect).toHaveBeenCalledWith("/request/42");
   });
 
   it("debería guardar \"Virtual\" como lugar de toda sesión en línea", async () => {
@@ -269,6 +309,7 @@ describe("Server Actions - requestIndividualSession", () => {
 
     expect(db.individualSession.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ online: true, place: "Virtual" }),
+      select: { id: true },
     });
   });
 
@@ -303,8 +344,9 @@ describe("Server Actions - requestIndividualSession", () => {
       expect(result).toBeUndefined();
       expect(db.individualSession.create).toHaveBeenCalledWith({
         data: expect.objectContaining({ online }),
+        select: { id: true },
       });
-      expect(redirect).toHaveBeenCalledWith("/home");
+      expect(redirect).toHaveBeenCalledWith("/request/42");
     }
   );
 
@@ -316,6 +358,7 @@ describe("Server Actions - requestIndividualSession", () => {
     expect(result).toBeUndefined();
     expect(db.individualSession.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ online: true, place: "Virtual" }),
+      select: { id: true },
     });
   });
 
@@ -327,6 +370,7 @@ describe("Server Actions - requestIndividualSession", () => {
     expect(result).toBeUndefined();
     expect(db.individualSession.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ online: false, place: "Biblioteca" }),
+      select: { id: true },
     });
   });
 
@@ -341,74 +385,170 @@ describe("Server Actions - requestIndividualSession", () => {
         price: 5,
         status: "requested",
       }),
+      select: { id: true },
     });
   });
 });
 
-describe("Server Actions - getAvailableTutors", () => {
+describe("horarios libres", () => {
+  // Lunes 9 de noviembre de 2026, 10:00 en Ecuador.
+  const now = new Date("2026-11-09T15:00:00.000Z");
+  // Bloque declarado: lunes 19:00–21:00 en Ecuador = martes 00:00 UTC.
+  const availability = [{ dayOfWeek: 2, timeSlot: 0 }];
+
+  it("debería ofrecer las dos horas de cada bloque declarado", () => {
+    const slots = listFreeSlots({ availability, busy: [], now, horizonDays: 7 });
+
+    expect(slots.map((s) => s.toISOString())).toEqual([
+      "2026-11-10T00:00:00.000Z",
+      "2026-11-10T01:00:00.000Z",
+    ]);
+  });
+
+  it("debería respetar las 8 horas de anticipación", () => {
+    // A las 12:00 en Ecuador, las 19:00 quedan a 7 h: solo sirven las 20:00.
+    const noon = new Date("2026-11-09T17:00:00.000Z");
+
+    const slots = listFreeSlots({ availability, busy: [], now: noon, horizonDays: 7 });
+
+    expect(slots.map((s) => s.toISOString())).toEqual(["2026-11-10T01:00:00.000Z"]);
+  });
+
+  it("debería quitar las horas ocupadas por una sesión aceptada", () => {
+    const busy = [{ start: new Date("2026-11-10T00:00:00.000Z"), duration: 60 }];
+
+    const slots = listFreeSlots({ availability, busy, now, horizonDays: 7 });
+
+    expect(slots.map((s) => s.toISOString())).toEqual(["2026-11-10T01:00:00.000Z"]);
+  });
+
+  it("no debería ofrecer horas fuera de 08:00–23:00 en Ecuador", () => {
+    // Bloque de 05:00–07:00 en Ecuador = 10:00 UTC.
+    const early = [{ dayOfWeek: 2, timeSlot: 10 }];
+
+    expect(listFreeSlots({ availability: early, busy: [], now, horizonDays: 7 })).toEqual([]);
+  });
+
+  it("debería detectar solapes sin contar los bordes", () => {
+    const busy = [{ start: new Date("2026-11-16T15:00:00.000Z"), duration: 90 }];
+
+    expect(overlapsBusy(new Date("2026-11-16T16:00:00.000Z"), 60, busy)).toBe(true);
+    expect(overlapsBusy(new Date("2026-11-16T14:00:00.000Z"), 60, busy)).toBe(false);
+    expect(overlapsBusy(new Date("2026-11-16T16:30:00.000Z"), 60, busy)).toBe(false);
+  });
+});
+
+describe("Server Actions - getCourseSlots", () => {
+  const tutorRow = (overrides: Record<string, unknown> = {}) => ({
+    tutor: {
+      id: "tutor1",
+      firstname: "Ana",
+      lastname: "Pérez",
+      description: null,
+      image: null,
+      sessionModality: "IN_PERSON",
+      tutor_pricing: [{ duration: 60, price: { toNumber: () => 5 } }],
+      availabilities: [{ dayOfWeek: 2, timeSlot: 0 }],
+      ...overrides,
+    },
+  });
+
   beforeEach(() => {
     vi.resetAllMocks();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
     vi.mocked(auth).mockResolvedValue({ user: { id: "student1" } } as any);
     vi.mocked(db.tutorCourse.findMany).mockResolvedValue([]);
     vi.mocked(db.course.findUnique).mockResolvedValue({ isLeveling: false } as any);
+    vi.mocked(db.individualSession.findMany).mockResolvedValue([]);
     vi.mocked(getActiveMentorIds).mockResolvedValue(new Set());
+    vi.mocked(getTutorRatingSummaries).mockResolvedValue(new Map());
   });
 
-  it("debería excluir al usuario actual y usar la regla de bloques de 2 h", async () => {
-    await getAvailableTutors(7, 1, 15);
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("debería rechazar sin sesión activa", async () => {
+    vi.mocked(auth).mockResolvedValue(null as any);
+
+    await expect(getCourseSlots(7)).rejects.toThrow("Unauthorized");
+    expect(db.tutorCourse.findMany).not.toHaveBeenCalled();
+  });
+
+  it("debería excluir al usuario actual y a tutores sin horario o sin precios", async () => {
+    await getCourseSlots(7);
 
     expect(db.tutorCourse.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
           courseId: 7,
           tutorId: { not: "student1" },
-          tutor: {
-            availabilities: {
-              some: {
-                OR: [
-                  { dayOfWeek: 1, timeSlot: 15 },
-                  { dayOfWeek: 1, timeSlot: 14 },
-                ],
-              },
-            },
-          },
+          tutor: { availabilities: { some: {} }, tutor_pricing: { some: {} } },
         },
       })
     );
   });
 
-  it("debería devolver la modalidad de cada tutor sin filtrar por ella", async () => {
-    vi.mocked(db.tutorCourse.findMany).mockResolvedValue([
-      {
-        tutorId: "tutor1",
-        tutor: {
-          id: "tutor1",
-          firstname: "Ana",
-          lastname: "Pérez",
-          description: null,
-          image: null,
-          sessionModality: "IN_PERSON",
-          tutor_pricing: [{ duration: 60, price: { toNumber: () => 5 } }],
-        },
-      },
-    ] as any);
+  it("debería devolver los horarios libres con el tutor, su modalidad y su calificación", async () => {
+    vi.mocked(db.tutorCourse.findMany).mockResolvedValue([tutorRow()] as any);
+    vi.mocked(getTutorRatingSummaries).mockResolvedValue(
+      new Map([["tutor1", { rating: 4.5, reviews: 2 }]])
+    );
 
-    const tutors = await getAvailableTutors(7, 1, 15);
+    const result = await getCourseSlots(7);
 
-    const query = vi.mocked(db.tutorCourse.findMany).mock.calls[0][0] as any;
-    expect(query.select.tutor.select).toMatchObject({ sessionModality: true });
-    expect(query.where).not.toHaveProperty("tutor.sessionModality");
-    expect(tutors).toEqual([
+    expect(result.tutors).toEqual([
       {
         id: "tutor1",
         name: "Ana Pérez",
         nameInitials: "AP",
         image: null,
-        pricing: [{ duration: 60, price: "5.00" }],
         description: null,
         sessionModality: "IN_PERSON",
         isMentor: false,
+        pricing: [{ duration: 60, price: "5.00" }],
+        rating: 4.5,
+        reviews: 2,
       },
     ]);
+    expect(result.slots).toEqual([
+      { start: "2026-11-10T00:00:00.000Z", tutorIds: ["tutor1"] },
+      { start: "2026-11-10T01:00:00.000Z", tutorIds: ["tutor1"] },
+      { start: "2026-11-17T00:00:00.000Z", tutorIds: ["tutor1"] },
+      { start: "2026-11-17T01:00:00.000Z", tutorIds: ["tutor1"] },
+    ]);
+  });
+
+  it("debería descontar las sesiones aceptadas del tutor", async () => {
+    vi.mocked(db.tutorCourse.findMany).mockResolvedValue([tutorRow()] as any);
+    vi.mocked(db.individualSession.findMany).mockResolvedValue([
+      { tutorId: "tutor1", sessionDateTime: new Date("2026-11-10T00:00:00.000Z"), duration: 120 },
+    ] as any);
+
+    const result = await getCourseSlots(7);
+
+    expect(result.slots.map((s) => s.start)).toEqual([
+      "2026-11-17T00:00:00.000Z",
+      "2026-11-17T01:00:00.000Z",
+    ]);
+  });
+
+  it("debería mostrar gratis a un mentor en un curso de nivelación", async () => {
+    vi.mocked(db.tutorCourse.findMany).mockResolvedValue([tutorRow()] as any);
+    vi.mocked(db.course.findUnique).mockResolvedValue({ isLeveling: true } as any);
+    vi.mocked(getActiveMentorIds).mockResolvedValue(new Set(["tutor1"]));
+
+    const result = await getCourseSlots(7);
+
+    expect(result.tutors[0]).toMatchObject({ isMentor: true, pricing: [{ duration: 60, price: "0.00" }] });
+  });
+
+  it("no debería devolver tutores sin ningún horario libre", async () => {
+    vi.mocked(db.tutorCourse.findMany).mockResolvedValue([
+      tutorRow({ availabilities: [{ dayOfWeek: 2, timeSlot: 10 }] }),
+    ] as any);
+
+    expect(await getCourseSlots(7)).toEqual({ tutors: [], slots: [] });
   });
 });

@@ -2,13 +2,6 @@ import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import {
-  CardTitle,
-  CardDescription,
-  CardHeader,
-  CardContent,
-  Card,
-} from "@/components/ui/card";
 import { ProfileRequestForm } from "@/components/profile-request-form";
 import { getTutorFormData } from "@/data/profile";
 import { auth } from "@/auth";
@@ -33,20 +26,10 @@ export default async function Page({ params }: { params: Promise<{ user: string 
           <ArrowLeft data-icon="inline-start" /> Regresar
         </Link>
       </Button>
-      <h1 className="scroll-m-20 border-b pb-2 text-3xl font-semibold tracking-tight w-full text-left">
-        Solicitar Tutoría
+      <h1 className="scroll-m-20 text-3xl font-semibold tracking-tight w-full max-w-2xl text-left">
+        Solicitar tutoría
       </h1>
-      <Card className="w-full max-w-screen-lg">
-        <CardHeader>
-          <CardTitle>Solicita una tutoría con {formData.name}</CardTitle>
-          <CardDescription>
-            Llena el formulario para realizar una solicitud de tutoría
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ProfileRequestForm {...formData} studentId={session.user.id}/>
-        </CardContent>
-      </Card>
+      <ProfileRequestForm {...formData} studentId={session.user.id} />
     </PageContainer>
   );
 }

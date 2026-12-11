@@ -17,6 +17,7 @@ vi.mock("@/lib/db", () => ({
   db: {
     individualSession: {
       findUnique: vi.fn(),
+      findMany: vi.fn(),
       updateMany: vi.fn(),
     },
     sessionReport: {
@@ -53,6 +54,7 @@ const buildSession = (overrides: Record<string, unknown> = {}) => ({
   topic: "Integrales",
   status: "requested",
   sessionDateTime: new Date(Date.now() + 24 * HOUR),
+  duration: 60,
   studentRating: null as number | null,
   tutorRating: null as number | null,
   course: { name: "Cálculo I" },
@@ -95,6 +97,7 @@ describe("Acciones de ciclo de vida de la sesión", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(sessionCancelNotificationEmail).mockResolvedValue({ ok: true });
     vi.mocked(sessionResponseNotificationEmail).mockResolvedValue({ ok: true });
+    vi.mocked(db.individualSession.findMany).mockResolvedValue([]);
   });
 
   describe("acceptSession", () => {
@@ -149,6 +152,53 @@ describe("Acciones de ciclo de vida de la sesión", () => {
       expect(db.individualSession.updateMany).not.toHaveBeenCalled();
     });
 
+    it("no debería aceptar una solicitud que se cruza con otra sesión aceptada", async () => {
+      signInAs(TUTOR);
+      const row = buildSession();
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      mockUpdateManyAgainst(row);
+      // Otra sesión aceptada de 2 h que empieza una hora antes.
+      vi.mocked(db.individualSession.findMany).mockResolvedValue([
+        {
+          tutorId: TUTOR,
+          sessionDateTime: new Date(row.sessionDateTime.getTime() - HOUR),
+          duration: 120,
+        },
+      ] as any);
+
+      const result = await acceptSession(7);
+
+      expect(db.individualSession.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ tutorId: { in: [TUTOR] }, status: "accepted" }),
+        })
+      );
+      expect(result).toEqual({
+        error:
+          "Ya aceptaste otra tutoría que se cruza con este horario. Cancélala o rechaza esta solicitud.",
+      });
+      expect(db.individualSession.updateMany).not.toHaveBeenCalled();
+      expect(sessionResponseNotificationEmail).not.toHaveBeenCalled();
+    });
+
+    it("debería aceptar una solicitud que empieza justo al terminar otra", async () => {
+      signInAs(TUTOR);
+      const row = buildSession();
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      mockUpdateManyAgainst(row);
+      vi.mocked(db.individualSession.findMany).mockResolvedValue([
+        {
+          tutorId: TUTOR,
+          sessionDateTime: new Date(row.sessionDateTime.getTime() - HOUR),
+          duration: 60,
+        },
+      ] as any);
+
+      const result = await acceptSession(7);
+
+      expect(result).toEqual({ success: "La sesión fue aceptada." });
+    });
+
     it("debería responder con éxito aunque falle el correo", async () => {
       signInAs(TUTOR);
       const row = buildSession();
@@ -179,6 +229,21 @@ describe("Acciones de ciclo de vida de la sesión", () => {
       expect(db.individualSession.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({ data: { status: "rejected" } })
       );
+    });
+
+    it("debería rechazar aunque haya otra sesión aceptada a la misma hora", async () => {
+      signInAs(TUTOR);
+      const row = buildSession();
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      mockUpdateManyAgainst(row);
+      vi.mocked(db.individualSession.findMany).mockResolvedValue([
+        { tutorId: TUTOR, sessionDateTime: row.sessionDateTime, duration: 60 },
+      ] as any);
+
+      const result = await rejectSession(7);
+
+      expect(result).toEqual({ success: "La sesión fue rechazada." });
+      expect(db.individualSession.findMany).not.toHaveBeenCalled();
     });
 
     it("no debería rechazar una sesión ya aceptada", async () => {

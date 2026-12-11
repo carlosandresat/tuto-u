@@ -131,3 +131,33 @@ export const getTutorSessions = async () => {
     throw new Error("Unable to fetch tutor sessions.");
   }
 };
+/**
+ * Resumen de una solicitud para la pantalla de confirmación. Solo la ve el
+ * estudiante que la hizo; los datos de contacto del tutor no se incluyen
+ * porque la sesión todavía no está aceptada.
+ */
+export const getRequestSummary = async (id: number) => {
+  const session = await auth();
+  if (!session?.user?.id) {
+    throw new Error("Unauthorized: no active session.");
+  }
+  if (!Number.isInteger(id) || id <= 0) {
+    return null;
+  }
+
+  return db.individualSession.findFirst({
+    where: { id, studentId: session.user.id },
+    select: {
+      id: true,
+      status: true,
+      sessionDateTime: true,
+      duration: true,
+      price: true,
+      place: true,
+      online: true,
+      topic: true,
+      course: { select: { name: true } },
+      tutor: { select: { firstname: true, lastname: true } },
+    },
+  });
+};

@@ -1,578 +1,295 @@
 "use client";
 
-import {
-  CardTitle,
-  CardDescription,
-  CardHeader,
-  CardContent,
-  Card,
-} from "@/components/ui/card";
-import { toast } from "@/components/ui/use-toast";
-import { AchievementsDialog } from "@/components/achievements-dialog";
-import { MentorBadge, formatSessionPrice } from "@/components/mentor-badge";
-import { ModalityBadge } from "@/components/modality-badge";
-import {
-  forcedOnlineValue,
-  modalityMismatchMessage,
-  type SessionModality,
-} from "@/lib/session-modality";
-import { Button } from "@/components/ui/button";
-import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
-import {
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-} from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
-import { Checkbox } from "@/components/ui/checkbox";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { format } from "date-fns";
-import { CalendarIcon } from "lucide-react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useForm } from "react-hook-form";
-import * as z from "zod";
-import { cn } from "@/lib/utils";
-import { Calendar } from "@/components/ui/calendar";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Loader2 } from "lucide-react";
+import { toast } from "@/components/ui/use-toast";
+import { Button } from "@/components/ui/button";
 import {
   Form,
   FormControl,
-  FormDescription,
   FormField,
   FormItem,
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
 import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
-import { IndividualSessionRequestSchema } from "@/schemas";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { formatSessionPrice } from "@/components/mentor-badge";
+import { DayStrip } from "@/components/session-request/day-strip";
+import { PeriodSlots } from "@/components/session-request/period-slots";
+import { TutorOptionCard } from "@/components/session-request/tutor-summary";
+import { SessionDetailsFields } from "@/components/session-request/details-fields";
+import { getCourseSlots, requestIndividualSession } from "@/actions/session-request";
+import { APP_TIME_ZONE_LABEL, formatAppClock } from "@/lib/app-time";
+import { BOOKING_HORIZON_DAYS } from "@/lib/booking-rules";
 import {
-  getAvailableTutors,
-  requestIndividualSession,
-  addNarcissismAchievement,
-} from "@/actions/session-request";
-import { useState, useTransition, useEffect } from "react";
-import { APP_TIME_ZONE_LABEL, appDateTimeToUtc } from "@/lib/app-time";
+  buildSlotDays,
+  formatDurationShort,
+  formatTutorCount,
+  type CourseSlots,
+} from "@/lib/slot-groups";
+import { SlotSessionRequestSchema, type SlotSessionRequest } from "@/schemas";
 
-// Horas de inicio que se ofrecen, en hora de Ecuador.
-const APP_START_HOURS = Array.from({ length: 16 }, (_, i) => i + 8); // 08:00–23:00
-
-/** "HH:mm" en hora de Ecuador + día del calendario → instante UTC. */
-const toSessionUtc = (date: Date, time: string) => {
-  const [hours, minutes] = time.split(":").map(Number);
-  return appDateTimeToUtc(date, hours, minutes);
-};
-
+/**
+ * Solicitud desde /request: primero la materia, luego un horario entre los que
+ * tienen tutores libres y, por último, el tutor y los detalles.
+ */
 export function IndividualSessionForm({
-  userId,
   courses,
+  initialCourseId,
 }: {
-  userId: string;
   courses: { id: number; name: string }[];
+  initialCourseId?: number;
 }) {
   const [isPending, startTransition] = useTransition();
-  const [isFetchingTutors, setIsFetchingTutors] = useState(false);
+  const [data, setData] = useState<CourseSlots | null>(null);
+  const [loadedAt, setLoadedAt] = useState<Date | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [dayKey, setDayKey] = useState<string | null>(null);
 
-  const [availableTutors, setAvailableTutors] = useState<
-    {
-      id: string;
-      name: string;
-      nameInitials: string;
-      image: string | null;
-      pricing: { duration: number; price: string }[];
-      description: string | null;
-      sessionModality: SessionModality;
-      isMentor: boolean;
-    }[]
-  >([]);
-
-  const form = useForm<z.infer<typeof IndividualSessionRequestSchema>>({
-    resolver: zodResolver(IndividualSessionRequestSchema),
+  const form = useForm<SlotSessionRequest>({
+    resolver: zodResolver(SlotSessionRequestSchema),
     defaultValues: {
+      course: initialCourseId && courses.some((c) => c.id === initialCourseId)
+        ? initialCourseId.toString()
+        : "",
+      slot: "",
+      tutor: "",
+      duration: "",
+      topic: "",
       place: "",
       isOnline: false,
     },
   });
 
-  const selectedCourse = form.watch("course");
-  const selectedDate = form.watch("date");
-  const selectedTime = form.watch("time");
+  const course = form.watch("course");
+  const slot = form.watch("slot");
+  const tutorId = form.watch("tutor");
+  const duration = form.watch("duration");
 
-  // Fetch available tutors in a consolidated, race-condition protected hook
+  // Cada cambio de materia trae sus horarios; una respuesta vieja se descarta.
   useEffect(() => {
-    if (!selectedCourse || !selectedDate || !selectedTime) {
-      setAvailableTutors([]);
-      return;
-    }
-
-    const fetchTutors = async () => {
-      setIsFetchingTutors(true);
-      try {
-        // La hora elegida es de Ecuador, no del navegador.
-        const sessionDate = toSessionUtc(selectedDate, selectedTime);
-
-        const utcDayOfWeek = sessionDate.getUTCDay();
-        const utcHour = sessionDate.getUTCHours();
-
-        const tutors = await getAvailableTutors(
-          parseInt(selectedCourse),
-          utcDayOfWeek,
-          utcHour
-        );
-        setAvailableTutors(tutors);
-      } catch (error) {
-        console.error(error);
+    if (!course) return;
+    let ignore = false;
+    setIsLoading(true);
+    setData(null);
+    getCourseSlots(Number(course))
+      .then((result) => {
+        if (ignore) return;
+        const now = new Date();
+        const days = buildSlotDays(result.slots, now, BOOKING_HORIZON_DAYS);
+        setData(result);
+        setLoadedAt(now);
+        setDayKey(days.find((d) => d.slots.length > 0)?.key ?? null);
+      })
+      .catch(() => {
+        if (ignore) return;
         toast({
           title: "Error",
-          description: "No se pudieron cargar los tutores disponibles.",
+          description: "No se pudieron cargar los horarios disponibles.",
           variant: "destructive",
         });
-      } finally {
-        setIsFetchingTutors(false);
-      }
+      })
+      .finally(() => {
+        if (!ignore) setIsLoading(false);
+      });
+    return () => {
+      ignore = true;
     };
+  }, [course]);
 
-    fetchTutors();
-  }, [selectedCourse, selectedDate, selectedTime]);
+  const days = useMemo(
+    () => (data && loadedAt ? buildSlotDays(data.slots, loadedAt, BOOKING_HORIZON_DAYS) : []),
+    [data, loadedAt]
+  );
+  const selectedDay = days.find((d) => d.key === dayKey) ?? null;
+  const selectedSlot = data?.slots.find((s) => s.start === slot) ?? null;
+  const freeTutors = selectedSlot
+    ? (data?.tutors ?? []).filter((t) => selectedSlot.tutorIds.includes(t.id))
+    : [];
+  const selectedTutor = freeTutors.find((t) => t.id === tutorId) ?? null;
+  const selectedPrice = selectedTutor?.pricing.find((p) => p.duration.toString() === duration);
 
-  function formatDuration(duration: number) {
-    const hours = Math.floor(duration / 60);
-    const minutes = duration % 60;
-    if (hours === 0) {
-      return `${minutes} minutos`;
+  const pickCourse = (value: string) => {
+    form.setValue("course", value);
+    form.setValue("slot", "");
+    form.setValue("tutor", "");
+    form.setValue("duration", "");
+  };
+  const pickDay = (key: string) => {
+    setDayKey(key);
+    form.setValue("slot", "");
+    form.setValue("tutor", "");
+    form.setValue("duration", "");
+  };
+  const pickSlot = (start: string) => {
+    form.setValue("slot", start, { shouldValidate: true });
+    // Si el tutor elegido sigue libre a esta hora, se conserva.
+    const stillFree = data?.slots.find((s) => s.start === start)?.tutorIds.includes(tutorId);
+    if (!stillFree) {
+      form.setValue("tutor", "");
+      form.setValue("duration", "");
     }
-    if (minutes === 0) {
-      return `${hours} hora${hours > 1 ? "s" : ""}`;
-    } else {
-      const decimal = minutes / 60;
-      return `${hours + decimal} horas`;
-    }
-  }
+  };
+  const pickTutor = (id: string) => {
+    form.setValue("tutor", id, { shouldValidate: true });
+    const tutor = freeTutors.find((t) => t.id === id);
+    // Con una sola duración no hay nada que elegir.
+    form.setValue("duration", tutor?.pricing.length === 1 ? tutor.pricing[0].duration.toString() : "");
+  };
 
-  function onSubmit(data: z.infer<typeof IndividualSessionRequestSchema>) {
+  function onSubmit(values: SlotSessionRequest) {
+    if (!selectedTutor || !selectedPrice) return;
     startTransition(async () => {
-      const selectedTutorPricing = availableTutors.find((row) => row.id === data.tutor)?.pricing;
-      const pricingConfig = selectedTutorPricing?.find((row) => row.duration.toString() === data.duration);
-      
-      if (!pricingConfig) {
-        toast({
-          title: "Error",
-          description: "No se pudo encontrar la configuración de precio para este tutor.",
-          variant: "destructive",
-        });
-        return;
-      }
-
-      const selectedPrice = pricingConfig.price;
-      const datetime = toSessionUtc(data.date, data.time);
-
-      const formattedData = {
-        studentId: userId,
-        tutorId: data.tutor,
-        courseId: parseInt(data.course),
-        sessionDateTime: datetime.toISOString(),
-        duration: parseInt(data.duration),
-        price: Number(selectedPrice),
-        place: data.isOnline
-          ? "Virtual"
-          : data.place !== undefined && data.place !== ""
-          ? data.place
-          : "A disposición del tutor",
-        online: data.isOnline,
-        topic: data.topic,
-      };
-
-      if (data.tutor === userId) {
-        const res = await addNarcissismAchievement();
-        if (res.message !== undefined) {
-          toast({
-            title: "Logro obtenido",
-            description: res.message,
-          });
-        } else if (res.error_message) {
-          toast({ title: "Error", description: res.error_message });
-        }
-      } else {
-        const res = await requestIndividualSession(formattedData);
-        // `error`: sin sesión activa; `error_message`: validación o reglas del servidor.
-        const errorMessage = res?.error_message ?? res?.error;
-        if (errorMessage) {
-          toast({
-            title: "Error",
-            description: errorMessage,
-          });
-        }
+      const res = await requestIndividualSession({
+        studentId: "",
+        tutorId: selectedTutor.id,
+        courseId: Number(values.course),
+        sessionDateTime: values.slot,
+        duration: Number(values.duration),
+        price: Number(selectedPrice.price),
+        place: values.isOnline ? "Virtual" : values.place?.trim() || "A disposición del tutor",
+        online: values.isOnline,
+        topic: values.topic,
+      });
+      // Si todo sale bien, el servidor redirige a la confirmación.
+      const errorMessage = res?.error_message ?? res?.error;
+      if (errorMessage) {
+        toast({ title: "No se envió la solicitud", description: errorMessage, variant: "destructive" });
       }
     });
   }
 
-  const selectedTutorId = form.watch("tutor");
-  const selectedTutor = availableTutors.find((t) => t.id === selectedTutorId);
-  const selectedDuration = form.watch("duration");
-  const selectedPriceInfo = selectedTutor?.pricing.find((p) => p.duration.toString() === selectedDuration);
-
-  // Con un tutor ONLINE o IN_PERSON la modalidad queda fijada; con BOTH (o sin
-  // tutor) el estudiante elige y se conserva lo que ya tenía marcado. El servidor
-  // vuelve a comprobarla (requestIndividualSession).
-  const forcedOnline = selectedTutor ? forcedOnlineValue(selectedTutor.sessionModality) : null;
-  const modalityNotice = selectedTutor ? modalityMismatchMessage(selectedTutor.sessionModality) : null;
-
-  useEffect(() => {
-    if (forcedOnline !== null) {
-      form.setValue("isOnline", forcedOnline);
-    }
-  }, [forcedOnline, form]);
+  const summary =
+    selectedSlot && selectedTutor && selectedDay
+      ? `${selectedDay.label} ${selectedDay.dayOfMonth} · ${formatAppClock(selectedSlot.start)} · ${selectedTutor.name}`
+      : "Elige un horario y un tutor";
 
   return (
-    <>
-      <Card className="w-full md:w-2/3">
-        <CardHeader>
-          <CardTitle>Formulario de Solicitud</CardTitle>
-          <CardDescription>
-            Llena los siguientes campos para solicitar una tutoría.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <Form {...form}>
-            <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col gap-8">
-              <FormField
-                control={form.control}
-                name="course"
-                render={({ field }) => (
-                  <FormItem className="flex flex-col">
-                    <FormLabel>Curso</FormLabel>
-                    <FormControl>
-                      <Select
-                        onValueChange={(e) => {
-                          field.onChange(e);
-                          form.setValue("duration", "");
-                          form.setValue("tutor", "");
-                        }}
-                        defaultValue={field.value}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Selecciona tu curso" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {courses.map((row) => (
-                            <SelectItem
-                              value={row.id.toString()}
-                              key={row.id.toString()}
-                            >
-                              {row.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <div className="flex gap-6 flex-col md:flex-row">
-                <FormField
-                  control={form.control}
-                  name="date"
-                  render={({ field }) => (
-                    <FormItem className="flex flex-col w-full">
-                      <FormLabel>Fecha</FormLabel>
-                      <Popover>
-                        <PopoverTrigger asChild>
-                          <FormControl>
-                            <Button
-                              variant={"outline"}
-                              className={cn(
-                                "w-full pl-3 text-left font-normal",
-                                !field.value && "text-muted-foreground"
-                              )}
-                            >
-                              {field.value ? (
-                                format(field.value, "dd/MM/y")
-                              ) : (
-                                <span>Escoge una fecha</span>
-                              )}
-                              <CalendarIcon data-icon="inline-end" className="ml-auto opacity-50" />
-                            </Button>
-                          </FormControl>
-                        </PopoverTrigger>
-                        <PopoverContent className="w-auto p-0" align="start">
-                          <Calendar
-                            mode="single"
-                            selected={field.value}
-                            onSelect={(e) => {
-                              field.onChange(e);
-                              form.setValue("duration", "");
-                              form.setValue("tutor", "");
-                            }}
-                            disabled={(date) => {
-                              const now = new Date();
-                              now.setHours(0, 0, 0, 0);
-                              return date < now;
-                            }}
-                            initialFocus
-                          />
-                        </PopoverContent>
-                      </Popover>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="time"
-                  render={({ field }) => (
-                    <FormItem className="flex flex-col w-full">
-                      <FormLabel>Hora</FormLabel>
-                      <FormControl>
-                        <Select
-                          onValueChange={(e) => {
-                            field.onChange(e);
-                            form.setValue("duration", "");
-                            form.setValue("tutor", "");
-                          }}
-                          defaultValue={field.value}
-                        >
-                          <SelectTrigger>
-                            <SelectValue placeholder="Selecciona una hora" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {APP_START_HOURS.map((hour) => {
-                              const value = `${hour.toString().padStart(2, "0")}:00`;
-                              return (
-                                <SelectItem value={value} key={value}>
-                                  {value}
-                                </SelectItem>
-                              );
-                            })}
-                          </SelectContent>
-                        </Select>
-                      </FormControl>
-                      <FormDescription>{APP_TIME_ZONE_LABEL}</FormDescription>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              </div>
-              <FormField
-                control={form.control}
-                name="tutor"
-                render={({ field }) => (
-                  <FormItem className="flex flex-col">
-                    <FormLabel>Tutor</FormLabel>
-                    <FormControl>
-                      <Select
-                        onValueChange={(e) => {
-                          field.onChange(e);
-                          form.setValue("duration", "");
-                        }}
-                        value={field.value}
-                        disabled={
-                          isFetchingTutors ||
-                          !form.watch("course") ||
-                          !form.watch("date") ||
-                          !form.watch("time")
-                        }
-                      >
-                        <SelectTrigger>
-                          <SelectValue
-                            placeholder={
-                              isFetchingTutors
-                                ? "Cargando tutores disponibles..."
-                                : "Selecciona un tutor"
-                            }
-                          />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {availableTutors.map((row, index) => (
-                            <SelectItem value={row.id} key={index}>
-                              <span className="flex items-center gap-2">
-                                {row.name}
-                                {row.isMentor && <MentorBadge />}
-                              </span>
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <div className="flex gap-6 flex-col items-center md:flex-row">
-                <FormField
-                  control={form.control}
-                  name="duration"
-                  render={({ field }) => (
-                    <FormItem className="flex flex-col w-full">
-                      <FormLabel>Duración</FormLabel>
-                      <FormControl>
-                        <Select
-                          onValueChange={field.onChange}
-                          value={field.value}
-                          disabled={!form.watch("tutor")}
-                        >
-                          <SelectTrigger>
-                            <SelectValue placeholder="Selecciona una duración" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {selectedTutor
-                              ? selectedTutor.pricing.map((row, index) => (
-                                  <SelectItem
-                                    value={row.duration.toString()}
-                                    key={index}
-                                  >
-                                    {formatDuration(row.duration)}
-                                  </SelectItem>
-                                ))
-                              : null}
-                          </SelectContent>
-                        </Select>
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="isOnline"
-                  render={({ field }) => (
-                    <FormItem className="flex flex-row items-start gap-3 rounded-md border p-4 w-full">
-                      {/* `disabled` solo en el Checkbox, no en el campo de RHF:
-                          así el valor fijado por la modalidad se sigue enviando. */}
-                      <FormControl>
-                        <Checkbox
-                          checked={field.value}
-                          onCheckedChange={field.onChange}
-                          disabled={forcedOnline !== null}
-                        />
-                      </FormControl>
-                      <div className="space-y-1 leading-none">
-                        <FormLabel>Online</FormLabel>
-                        <FormDescription>
-                          Si seleccionas esta opción, el tutor te enviará un
-                          enlace de Zoom para la tutoría.
-                        </FormDescription>
-                      </div>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              </div>
-              {selectedTutor && modalityNotice && (
-                <div className="flex flex-wrap items-center gap-2 rounded-md border p-4 text-sm text-muted-foreground">
-                  <ModalityBadge modality={selectedTutor.sessionModality} />
-                  {modalityNotice}.
-                </div>
-              )}
-
-              <FormField
-                control={form.control}
-                name="topic"
-                render={({ field }) => (
-                  <FormItem className="flex flex-col">
-                    <FormLabel>Tema</FormLabel>
-                    <FormControl>
-                      <Textarea
-                        {...field}
-                        placeholder="Detalla tu tema de interés"
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="place"
-                render={({ field }) => (
-                  <FormItem
-                    className={cn(
-                      "flex flex-col",
-                      form.watch("isOnline") && "invisible"
-                    )}
-                  >
-                    <FormLabel>Lugar</FormLabel>
-                    <FormControl>
-                      <Textarea
-                        {...field}
-                        placeholder="Segundo piso de la biblioteca, sala de estudios 3, departamento G-201, etc."
-                        disabled={form.watch("isOnline")}
-                      />
-                    </FormControl>
-                    <FormDescription>
-                      Si no tienes un lugar específico, puedes dejar este campo
-                      en blanco y el tutor responderá con una sugerencia.
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <Button
-                className="w-full md:w-max"
-                type="submit"
-                disabled={isPending}
-              >
-                Solicitar tutoría
-              </Button>
-            </form>
-          </Form>
-        </CardContent>
-      </Card>
-      <Card className="w-full md:w-1/3">
-        <CardHeader>
-          <CardTitle>Detalles del tutor</CardTitle>
-          <CardDescription>
-            Información acerca del tutor seleccionado.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col items-center gap-4">
-          {selectedTutor ? (
-            <>
-              <Avatar className="size-32">
-                <AvatarImage
-                  src={
-                    selectedTutor.image
-                      ? `${process.env.NEXT_PUBLIC_BLOB_STORAGE_URL}/profile-pictures/${selectedTutor.image}`
-                      : undefined
-                  }
-                  alt="Tutor Pic"
-                  className="object-cover"
-                />
-                <AvatarFallback className="text-3xl">
-                  {selectedTutor.nameInitials}
-                </AvatarFallback>
-              </Avatar>
-              <div className="text-center">
-                <h2 className="text-xl font-semibold">
-                  {selectedTutor.name}
-                </h2>
-                <div className="mt-2 flex flex-wrap justify-center gap-2">
-                  {selectedTutor.isMentor && <MentorBadge />}
-                  <ModalityBadge modality={selectedTutor.sessionModality} />
-                </div>
-                <p className="text-muted-foreground mt-2 text-sm">
-                  {selectedTutor.description || "Sin descripción disponible."}
-                </p>
-
-                {selectedPriceInfo && (
-                  <h2 className="text-xl font-semibold mt-4">
-                    {formatSessionPrice(selectedPriceInfo.price)}
-                  </h2>
-                )}
-              </div>
-              <AchievementsDialog userId={selectedTutor.id} />
-            </>
-          ) : (
-            <div className="text-center py-8 text-muted-foreground text-sm flex flex-col gap-2">
-              <p>Selecciona un tutor para ver sus detalles de perfil y tarifas.</p>
-            </div>
+    <Form {...form}>
+      <form onSubmit={form.handleSubmit(onSubmit)} className="flex w-full max-w-2xl flex-col gap-8">
+        <FormField
+          control={form.control}
+          name="course"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel className="text-base font-semibold">1. Materia</FormLabel>
+              <Select onValueChange={pickCourse} value={field.value}>
+                <FormControl>
+                  <SelectTrigger className="h-11 text-base md:text-sm">
+                    <SelectValue placeholder="Selecciona tu materia" />
+                  </SelectTrigger>
+                </FormControl>
+                <SelectContent>
+                  {courses.map((c) => (
+                    <SelectItem key={c.id} value={c.id.toString()}>
+                      {c.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <FormMessage />
+            </FormItem>
           )}
-        </CardContent>
-      </Card>
-    </>
+        />
+
+        {course && (
+          <section aria-labelledby="request-when" className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 id="request-when" className="text-base font-semibold">
+                2. Día y hora
+              </h2>
+              <span className="text-xs text-muted-foreground">{APP_TIME_ZONE_LABEL}</span>
+            </div>
+            {isLoading ? (
+              <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 className="size-4 animate-spin" aria-hidden /> Buscando horarios libres…
+              </p>
+            ) : data && data.slots.length === 0 ? (
+              <p className="rounded-md border p-4 text-sm text-muted-foreground">
+                Ningún tutor de esta materia tiene horarios libres en los próximos{" "}
+                {BOOKING_HORIZON_DAYS} días. Prueba con otra materia o vuelve más tarde.
+              </p>
+            ) : (
+              <>
+                <DayStrip
+                  days={days}
+                  selectedKey={dayKey}
+                  onSelect={pickDay}
+                  caption={(day) =>
+                    day.slots.length === 0 ? "Sin horarios" : `${day.slots.length} libres`
+                  }
+                />
+                {selectedDay && (
+                  <PeriodSlots
+                    slots={selectedDay.slots}
+                    selected={slot}
+                    onSelect={pickSlot}
+                    caption={(s) => formatTutorCount(s.tutorIds.length)}
+                  />
+                )}
+                <FormField control={form.control} name="slot" render={() => <FormMessage />} />
+              </>
+            )}
+          </section>
+        )}
+
+        {selectedSlot && (
+          <section aria-labelledby="request-tutor" className="flex flex-col gap-3">
+            <h2 id="request-tutor" className="text-base font-semibold">
+              3. Tutores libres a las {formatAppClock(selectedSlot.start)}
+            </h2>
+            {freeTutors.map((tutor) => (
+              <TutorOptionCard
+                key={tutor.id}
+                tutor={tutor}
+                selected={tutor.id === tutorId}
+                onSelect={() => pickTutor(tutor.id)}
+              />
+            ))}
+          </section>
+        )}
+
+        {selectedTutor && (
+          <section aria-labelledby="request-details" className="flex flex-col gap-3">
+            <h2 id="request-details" className="text-base font-semibold">
+              4. Detalles
+            </h2>
+            <SessionDetailsFields
+              form={form}
+              sessionModality={selectedTutor.sessionModality}
+              pricing={selectedTutor.pricing}
+            />
+          </section>
+        )}
+
+        <div className="sticky bottom-0 -mx-4 flex flex-col gap-3 border-t bg-background px-4 pb-4 pt-3 md:mx-0 md:rounded-lg md:border md:px-4">
+          <div className="flex items-baseline justify-between gap-3">
+            <span className="text-sm text-muted-foreground">{summary}</span>
+            {selectedPrice && (
+              <span className="whitespace-nowrap text-lg font-bold">
+                {formatDurationShort(selectedPrice.duration)} · {formatSessionPrice(selectedPrice.price)}
+              </span>
+            )}
+          </div>
+          <Button
+            type="submit"
+            size="lg"
+            className="h-12 w-full text-base"
+            disabled={!selectedTutor || isPending}
+          >
+            {isPending && <Loader2 className="animate-spin" aria-hidden />}
+            Solicitar tutoría
+          </Button>
+        </div>
+      </form>
+    </Form>
   );
 }

@@ -3,8 +3,7 @@ import {
   LoginSchema,
   RegisterSchema,
   ResetSchema,
-  IndividualSessionRequestSchema,
-  ProfileSessionRequestSchema,
+  SlotSessionRequestSchema,
   VerificationCodeSchema,
   SessionReportSchema,
   RateSessionActionSchema,
@@ -130,72 +129,90 @@ describe("Schemas de Validación", () => {
     });
   });
 
-  describe("IndividualSessionRequestSchema", () => {
+  describe("SlotSessionRequestSchema", () => {
     beforeEach(() => {
       vi.useFakeTimers();
+      // 10:00 en Ecuador del 30 de mayo de 2026.
+      vi.setSystemTime(new Date("2026-05-30T10:00:00-05:00"));
     });
 
     afterEach(() => {
       vi.useRealTimers();
     });
 
-    it("debería fallar si la tutoría se solicita para hoy con menos de 8 horas de anticipación", () => {
-      // Configuramos el sistema a las 10:00 AM (hora de Ecuador) del 30 de Mayo de 2026
-      const systemTime = new Date("2026-05-30T10:00:00-05:00");
-      vi.setSystemTime(systemTime);
+    const base = {
+      course: "7",
+      tutor: "tutor_id_123",
+      duration: "60",
+      topic: "Leyes de Newton",
+      place: "Biblioteca",
+      isOnline: false,
+    };
 
-      const result = IndividualSessionRequestSchema.safeParse({
-        date: new Date("2026-05-30T00:00:00"), // Hoy
-        course: "Física 2",
-        time: "17:00", // 17:00 es 7 horas después de las 10:00 -> Debería fallar
-        tutor: "tutor_id_123",
-        duration: "60",
-        topic: "Leyes de Newton",
-        place: "Biblioteca",
-        isOnline: false,
+    it("debería fallar con menos de 8 horas de anticipación", () => {
+      // 17:00 en Ecuador: 7 horas después.
+      const result = SlotSessionRequestSchema.safeParse({
+        ...base,
+        slot: "2026-05-30T22:00:00.000Z",
       });
 
       expect(result.success).toBe(false);
       if (!result.success) {
-        expect(result.error.errors.some(e => e.message === "Debes solicitar la tutoría con 8 horas de anticipación")).toBe(true);
+        expect(result.error.errors[0]).toMatchObject({
+          message: "Debes solicitar la tutoría con 8 horas de anticipación",
+          path: ["slot"],
+        });
       }
     });
 
-    it("debería pasar si la tutoría se solicita para hoy con más de 8 horas de anticipación", () => {
-      // Configuramos el sistema a las 10:00 AM del 30 de Mayo de 2026
-      const systemTime = new Date("2026-05-30T10:00:00-05:00");
-      vi.setSystemTime(systemTime);
-
-      const result = IndividualSessionRequestSchema.safeParse({
-        date: new Date("2026-05-30T00:00:00"), // Hoy
-        course: "Física 2",
-        time: "19:00", // 19:00 es 9 horas después de las 10:00 -> Debería pasar
-        tutor: "tutor_id_123",
-        duration: "60",
-        topic: "Leyes de Newton",
-        place: "Biblioteca",
-        isOnline: false,
+    it("debería pasar con más de 8 horas de anticipación", () => {
+      // 19:00 en Ecuador: 9 horas después.
+      const result = SlotSessionRequestSchema.safeParse({
+        ...base,
+        slot: "2026-05-31T00:00:00.000Z",
       });
 
       expect(result.success).toBe(true);
     });
 
-    it("debería pasar si la tutoría se solicita para una fecha posterior", () => {
-      // Configuramos el sistema a las 10:00 AM del 30 de Mayo de 2026
-      const systemTime = new Date("2026-05-30T10:00:00-05:00");
-      vi.setSystemTime(systemTime);
-
-      const result = IndividualSessionRequestSchema.safeParse({
-        date: new Date("2026-05-31T00:00:00"), // Mañana
-        course: "Física 2",
-        time: "10:00", // La misma hora, pero de mañana -> Debería pasar
-        tutor: "tutor_id_123",
-        duration: "60",
-        topic: "Leyes de Newton",
-        place: "Biblioteca",
-        isOnline: false,
+    it("debería pedir un horario, un tutor y una duración", () => {
+      const result = SlotSessionRequestSchema.safeParse({
+        ...base,
+        slot: "",
+        tutor: "",
+        duration: "",
       });
 
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error.errors.map((e) => e.message)).toEqual(
+          expect.arrayContaining([
+            "Tienes que escoger un horario.",
+            "Tienes que escoger un tutor.",
+            "Tienes que escoger una duración.",
+          ])
+        );
+      }
+    });
+
+    it("debería rechazar un tema de más de 100 caracteres, igual que la acción", () => {
+      const result = SlotSessionRequestSchema.safeParse({
+        ...base,
+        slot: "2026-05-31T15:00:00.000Z",
+        topic: "a".repeat(101),
+      });
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error.errors[0].message).toBe("Máximo 100 caracteres");
+      }
+    });
+
+    it("debería aceptar un tema de 100 caracteres", () => {
+      const result = SlotSessionRequestSchema.safeParse({
+        ...base,
+        slot: "2026-05-31T15:00:00.000Z",
+        topic: "a".repeat(100),
+      });
       expect(result.success).toBe(true);
     });
   });
@@ -237,39 +254,6 @@ describe("Schemas de Validación", () => {
     it("debería rechazar dígitos separados por espacios internos", () => {
       const result = VerificationCodeSchema.safeParse({ code: "12 34 56" });
       expect(result.success).toBe(false);
-    });
-  });
-
-  describe("ProfileSessionRequestSchema", () => {
-    beforeEach(() => {
-      vi.useFakeTimers();
-      vi.setSystemTime(new Date("2026-05-30T10:00:00-05:00"));
-    });
-
-    afterEach(() => {
-      vi.useRealTimers();
-    });
-
-    const base = {
-      date: new Date("2026-05-31T00:00:00"),
-      course: "Física 2",
-      time: "10:00",
-      duration: "60",
-      place: "Biblioteca",
-      isOnline: false,
-    };
-
-    it("debería rechazar un tema de más de 100 caracteres, igual que la acción", () => {
-      const result = ProfileSessionRequestSchema.safeParse({ ...base, topic: "a".repeat(101) });
-      expect(result.success).toBe(false);
-      if (!result.success) {
-        expect(result.error.errors[0].message).toBe("Máximo 100 caracteres");
-      }
-    });
-
-    it("debería aceptar un tema de 100 caracteres", () => {
-      const result = ProfileSessionRequestSchema.safeParse({ ...base, topic: "a".repeat(100) });
-      expect(result.success).toBe(true);
     });
   });
 

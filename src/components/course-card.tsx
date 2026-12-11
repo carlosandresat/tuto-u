@@ -36,7 +36,7 @@ export function CourseCard({
           </Link>
         </Button>
         <Button asChild className="w-full">
-          <Link href="/request">
+          <Link href={`/request?course=${id}`}>
             Solicitar tutoría
           </Link>
         </Button>
