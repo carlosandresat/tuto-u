@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { isSlotDeclared, slotCandidates } from "@/lib/tutor-availability";
 import { appDateTimeToUtc, appSlotToUtcSlot, getAppDayOfWeek, getAppHour } from "@/lib/app-time";
 import { getAvailableTutors, requestIndividualSession } from "@/actions/session-request";
+import type { SessionModality } from "@/lib/session-modality";
 
 vi.mock("@/lib/db", () => ({
   db: {
@@ -44,6 +45,10 @@ const request = (overrides: Partial<Parameters<typeof requestIndividualSession>[
     topic: "Integrales por partes",
     ...overrides,
   });
+
+/** Fila de `tutorCourse.findFirst` para un tutor con la modalidad dada. */
+const tutorCourseWith = (sessionModality: SessionModality) =>
+  ({ id: 1, tutor: { sessionModality } }) as any;
 
 describe("disponibilidad del tutor", () => {
   beforeEach(() => {
@@ -130,7 +135,7 @@ describe("Server Actions - requestIndividualSession", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOW);
     vi.mocked(auth).mockResolvedValue({ user: { id: "student1" } } as any);
-    vi.mocked(db.tutorCourse.findFirst).mockResolvedValue({ id: 1 } as any);
+    vi.mocked(db.tutorCourse.findFirst).mockResolvedValue(tutorCourseWith("BOTH"));
     vi.mocked(db.tutorAvailability.findFirst).mockResolvedValue({ id: 1 } as any);
     vi.mocked(db.individualSession.findFirst).mockResolvedValue(null);
     vi.mocked(resolveSessionPrice).mockResolvedValue({ price: 5 } as any);
@@ -166,7 +171,7 @@ describe("Server Actions - requestIndividualSession", () => {
 
     expect(db.tutorCourse.findFirst).toHaveBeenCalledWith({
       where: { tutorId: "tutor1", courseId: 7 },
-      select: { id: true },
+      select: { id: true, tutor: { select: { sessionModality: true } } },
     });
     expect(result).toEqual({
       error_message: "Este tutor no ofrece tutorías para el curso elegido",
@@ -267,6 +272,64 @@ describe("Server Actions - requestIndividualSession", () => {
     });
   });
 
+  it("debería rechazar una solicitud online a un tutor solo presencial", async () => {
+    vi.mocked(db.tutorCourse.findFirst).mockResolvedValue(tutorCourseWith("IN_PERSON"));
+
+    const result = await request({ online: true });
+
+    expect(result).toEqual({ error_message: "Este tutor solo ofrece tutorías presenciales" });
+    expect(db.tutorAvailability.findFirst).not.toHaveBeenCalled();
+    expect(db.individualSession.create).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it("debería rechazar una solicitud presencial a un tutor solo online", async () => {
+    vi.mocked(db.tutorCourse.findFirst).mockResolvedValue(tutorCourseWith("ONLINE"));
+
+    const result = await request({ online: false });
+
+    expect(result).toEqual({ error_message: "Este tutor solo ofrece tutorías online" });
+    expect(db.individualSession.create).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])(
+    "debería aceptar online=%s con un tutor online y presencial",
+    async (online) => {
+      vi.mocked(db.tutorCourse.findFirst).mockResolvedValue(tutorCourseWith("BOTH"));
+
+      const result = await request({ online });
+
+      expect(result).toBeUndefined();
+      expect(db.individualSession.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ online }),
+      });
+      expect(redirect).toHaveBeenCalledWith("/home");
+    }
+  );
+
+  it("debería aceptar una solicitud online a un tutor solo online", async () => {
+    vi.mocked(db.tutorCourse.findFirst).mockResolvedValue(tutorCourseWith("ONLINE"));
+
+    const result = await request({ online: true });
+
+    expect(result).toBeUndefined();
+    expect(db.individualSession.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ online: true, place: "Virtual" }),
+    });
+  });
+
+  it("debería aceptar una solicitud presencial a un tutor solo presencial", async () => {
+    vi.mocked(db.tutorCourse.findFirst).mockResolvedValue(tutorCourseWith("IN_PERSON"));
+
+    const result = await request({ online: false });
+
+    expect(result).toBeUndefined();
+    expect(db.individualSession.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ online: false, place: "Biblioteca" }),
+    });
+  });
+
   it("debería crear la sesión cuando todo cuadra, con el estudiante de la sesión", async () => {
     await request({ studentId: "otro-estudiante" });
 
@@ -312,5 +375,40 @@ describe("Server Actions - getAvailableTutors", () => {
         },
       })
     );
+  });
+
+  it("debería devolver la modalidad de cada tutor sin filtrar por ella", async () => {
+    vi.mocked(db.tutorCourse.findMany).mockResolvedValue([
+      {
+        tutorId: "tutor1",
+        tutor: {
+          id: "tutor1",
+          firstname: "Ana",
+          lastname: "Pérez",
+          description: null,
+          image: null,
+          sessionModality: "IN_PERSON",
+          tutor_pricing: [{ duration: 60, price: { toNumber: () => 5 } }],
+        },
+      },
+    ] as any);
+
+    const tutors = await getAvailableTutors(7, 1, 15);
+
+    const query = vi.mocked(db.tutorCourse.findMany).mock.calls[0][0] as any;
+    expect(query.select.tutor.select).toMatchObject({ sessionModality: true });
+    expect(query.where).not.toHaveProperty("tutor.sessionModality");
+    expect(tutors).toEqual([
+      {
+        id: "tutor1",
+        name: "Ana Pérez",
+        nameInitials: "AP",
+        image: null,
+        pricing: [{ duration: 60, price: "5.00" }],
+        description: null,
+        sessionModality: "IN_PERSON",
+        isMentor: false,
+      },
+    ]);
   });
 });

@@ -9,6 +9,7 @@ import { ACHIEVEMENT_IDS } from "@/lib/achievements";
 import { IndividualSessionActionSchema } from "@/schemas";
 import { getActiveMentorIds, resolveSessionPrice } from "@/lib/mentors";
 import { isSlotDeclared, slotCandidates } from "@/lib/tutor-availability";
+import { allowsSessionMode, modalityMismatchMessage } from "@/lib/session-modality";
 
 export const getAvailableTutors = async (
   courseId: number,
@@ -43,6 +44,7 @@ export const getAvailableTutors = async (
             id: true,
             description: true,
             image: true,
+            sessionModality: true,
             tutor_pricing: {
               select: {
                 duration: true,
@@ -76,6 +78,7 @@ export const getAvailableTutors = async (
           price: isFree ? "0.00" : config.price.toNumber().toFixed(2), // Ensure the price is returned as a number, if necessary
         })),
         description: tutorCourse.tutor.description,
+        sessionModality: tutorCourse.tutor.sessionModality,
         isMentor,
       };
     });
@@ -120,13 +123,19 @@ export const requestIndividualSession = async (data: {
 
   try {
     // Nada de lo que elige el navegador se da por bueno: el tutor debe dar el
-    // curso y tener declarado ese horario.
+    // curso, aceptar la modalidad pedida y tener declarado ese horario.
     const teachesCourse = await db.tutorCourse.findFirst({
       where: { tutorId, courseId },
-      select: { id: true },
+      select: { id: true, tutor: { select: { sessionModality: true } } },
     });
     if (!teachesCourse) {
       return { error_message: "Este tutor no ofrece tutorías para el curso elegido" };
+    }
+
+    // Se rechaza, no se corrige: el formulario ya fija la modalidad del tutor.
+    const { sessionModality } = teachesCourse.tutor;
+    if (!allowsSessionMode(sessionModality, online)) {
+      return { error_message: modalityMismatchMessage(sessionModality) };
     }
 
     if (!(await isSlotDeclared(tutorId, sessionDateTime))) {

@@ -4,6 +4,7 @@ import {
   updateUserCourses,
   updateUserAvailability,
   updateUserDescription,
+  updateUserModality,
 } from "@/actions/user-configuration";
 import { db } from "@/lib/db";
 import { auth } from "@/auth";
@@ -213,6 +214,54 @@ describe("Server Actions - user-configuration", () => {
         whatsapp: "+593987654321",
       });
       expect(result).toEqual({ error: "No se pudo guardar tu información" });
+    });
+  });
+
+  describe("updateUserModality", () => {
+    it("debería guardar la modalidad del usuario de la sesión y revalidar ambos perfiles", async () => {
+      vi.mocked(db.user.update).mockResolvedValue({ username: "ana.perez" } as any);
+      const result = await updateUserModality({ sessionModality: "IN_PERSON" });
+
+      expect(result).toEqual({ success: "Modalidad actualizada" });
+      expect(db.user.update).toHaveBeenCalledWith({
+        where: { id: "user123" },
+        data: { sessionModality: "IN_PERSON" },
+        select: { username: true },
+      });
+      expect(revalidatePath).toHaveBeenCalledWith("/home/myprofile");
+      expect(revalidatePath).toHaveBeenCalledWith("/ana.perez/profile");
+    });
+
+    it("debería rechazar sin sesión y no tocar la base", async () => {
+      sinSesion();
+      const result = await updateUserModality({ sessionModality: "ONLINE" });
+      expect(result).toEqual({ error: "Usuario NO AUTORIZADO" });
+      expect(db.user.update).not.toHaveBeenCalled();
+    });
+
+    it.each([["HYBRID"], [""], [undefined]])(
+      "debería rechazar la modalidad no válida %s sin tocar la base",
+      async (sessionModality) => {
+        const result = await updateUserModality({ sessionModality } as any);
+        expect(result).toEqual({ error: "Campos inválidos" });
+        expect(db.user.update).not.toHaveBeenCalled();
+        expect(revalidatePath).not.toHaveBeenCalled();
+      }
+    );
+
+    it("debería ignorar un id de usuario enviado por el cliente", async () => {
+      vi.mocked(db.user.update).mockResolvedValue({ username: "ana.perez" } as any);
+      await updateUserModality({ sessionModality: "BOTH", userId: "otro" } as any);
+      expect(db.user.update).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: "user123" }, data: { sessionModality: "BOTH" } })
+      );
+    });
+
+    it("debería devolver error si la base falla", async () => {
+      vi.mocked(db.user.update).mockRejectedValue(new Error("db caída"));
+      const result = await updateUserModality({ sessionModality: "ONLINE" });
+      expect(result).toEqual({ error: "No se pudo guardar tu modalidad" });
+      expect(revalidatePath).not.toHaveBeenCalled();
     });
   });
 });
