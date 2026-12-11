@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { isActiveMentor } from "@/lib/mentors";
 import { getBusyIntervals, listFreeSlots } from "@/lib/tutor-availability";
 import { BOOKING_HORIZON_DAYS } from "@/lib/booking-rules";
-import { getTutorRatingSummaries } from "@/data/ratings";
+import { getPublicTutorRating, getTutorRatingSummaries } from "@/data/ratings";
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -24,11 +24,16 @@ export const getUserProfile = async (username: string) => {
         if (!user) {
             return {error: "No se encontró el usuario"}
         }
-        // Ruta pública: solo se expone el booleano, nunca el correo.
-        const isMentor = await isActiveMentor(user.id);
+        // Ruta pública: solo se expone el booleano, nunca el correo, y de las
+        // calificaciones solo el promedio y el conteo.
+        const [isMentor, rating] = await Promise.all([
+            isActiveMentor(user.id),
+            getPublicTutorRating(user.id),
+        ]);
         return {
             name: `${user.firstname} ${user.lastname}`,
             isMentor,
+            rating,
             sessionModality: user.sessionModality,
             description: user.description,
             profilePic: user.image || "photos/placeholder.jpg",
