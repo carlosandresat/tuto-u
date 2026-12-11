@@ -102,7 +102,16 @@ export const newSessionTutorNotificationEmail = async (email: string, firstname:
   });
 };
 
-export const sessionResponseNotificationEmail = async (email: string, tutorName: string | null, topic: string, date:Date, studentName: string, response:string) => {
+export const sessionResponseNotificationEmail = async (
+  email: string,
+  tutorName: string | null,
+  topic: string,
+  date: Date,
+  studentName: string,
+  response: string,
+  // Lugar confirmado o enlace de la videollamada, solo cuando se acepta.
+  details: { place?: string; meetingUrl?: string } = {}
+) => {
   // Use Intl.DateTimeFormat to format the date
   const formattedDate = date.toLocaleString('es-US', {
     timeZone: APP_TIME_ZONE, // Specify the desired timezone
@@ -122,7 +131,7 @@ export const sessionResponseNotificationEmail = async (email: string, tutorName:
   return sendEmail({
     to: email,
     subject: `Tutoría ${response === "accepted" ? "aceptada" : "rechazada"}`,
-    react: SessionResponseEmail({tutorName, studentName, sessionDate: capitalizeFirstLetter(formattedDate), sessionTime: formattedTime, topic, response}),
+    react: SessionResponseEmail({tutorName, studentName, sessionDate: capitalizeFirstLetter(formattedDate), sessionTime: formattedTime, topic, response, place: details.place, meetingUrl: details.meetingUrl}),
     devLogContext: {
       tutorName,
       studentName,
@@ -130,6 +139,8 @@ export const sessionResponseNotificationEmail = async (email: string, tutorName:
       sessionTime: formattedTime,
       topic,
       response,
+      place: details.place,
+      meetingUrl: details.meetingUrl,
     },
   });
 };

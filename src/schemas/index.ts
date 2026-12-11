@@ -107,6 +107,34 @@ export const SlotSessionRequestSchema = z
 
 export type SlotSessionRequest = z.infer<typeof SlotSessionRequestSchema>;
 
+/** Al aceptar una sesión presencial, el tutor confirma o propone el lugar. */
+export const AcceptInPersonSchema = z.object({
+  place: z
+    .string({ required_error: "Indica dónde será la tutoría." })
+    .trim()
+    .min(3, "Indica dónde será la tutoría.")
+    .max(100, "Máximo 100 caracteres"),
+});
+
+/**
+ * Al aceptar una sesión online, el tutor pega el enlace de la videollamada.
+ * Solo https: el enlace se muestra como `<a href>` al estudiante, así que
+ * `javascript:` u otros esquemas no pueden pasar.
+ */
+export const AcceptOnlineSchema = z.object({
+  meetingUrl: z
+    .string({ required_error: "Pega el enlace de la videollamada." })
+    .trim()
+    .max(300, "El enlace es demasiado largo.")
+    .refine((value) => {
+      try {
+        return new URL(value).protocol === "https:";
+      } catch {
+        return false;
+      }
+    }, "Pega un enlace válido que empiece con https://"),
+});
+
 export const RateSessionSchema = z.object({
   rate: z.number().min(0).max(5).multipleOf(0.5),
   comment: z.string().max(80, "El comentario no debe contener más de 80 caracteres").optional()

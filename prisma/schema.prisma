@@ -227,6 +227,8 @@ model IndividualSession {
   price           Decimal  @db.Decimal(5, 2)// Price agreed upon for the session
   place           String? // Optional: for in-person sessions
   online          Boolean // Whether the session is online
+  // Enlace de la videollamada; lo pone el tutor al aceptar una sesión online.
+  meetingUrl      String?  @map("meeting_url")
   topic           String // Optional: topic or focus area for the session
   // Valores almacenados: "requested" | "accepted" | "rejected" | "canceled".
   // Ojo: "canceled" con UNA sola "l". NO existe un estado "completed" almacenado:

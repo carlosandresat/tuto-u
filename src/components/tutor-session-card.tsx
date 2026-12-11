@@ -19,6 +19,7 @@ import {
   Calendar,
   Clock1,
   MapPin,
+  Video,
   LibraryBig,
   Hourglass,
   Banknote,
@@ -43,6 +44,8 @@ export function TutorSessionCard({
   studentWhatsapp,
   sessionCourse,
   place,
+  online,
+  meetingUrl,
   topic,
   duration,
   price,
@@ -57,6 +60,8 @@ export function TutorSessionCard({
   tutorFullname: string;
   sessionCourse: string;
   place: string;
+  online: boolean;
+  meetingUrl: string | null;
   duration: number;
   price: number;
   topic: string;
@@ -118,8 +123,21 @@ export function TutorSessionCard({
         </div>
         <div className="flex space-x-2">
           <MapPin />
-          <p>{place}</p>
+          <p>{online ? "Online" : place}</p>
         </div>
+        {online && meetingUrl && (
+          <div className="flex space-x-2">
+            <Video />
+            <a
+              href={meetingUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="break-all hover:border-b border-foreground"
+            >
+              Unirse a la videollamada
+            </a>
+          </div>
+        )}
         <div className="flex space-x-2">
           <LibraryBig />
           <p>{topic}</p>
@@ -198,6 +216,8 @@ export function TutorSessionCard({
             <AcceptDialog
               setState={setStatusState}
               sessionId={sessionId}
+              online={online}
+              place={place}
             />
           </>
         ) : statusState === "requested" &&

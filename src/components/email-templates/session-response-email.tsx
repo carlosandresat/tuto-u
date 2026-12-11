@@ -18,6 +18,8 @@ const SessionResponseEmail = ({
   sessionTime,
   topic,
   response,
+  place,
+  meetingUrl,
 }: {
   studentName: string;
   tutorName: string | null;
@@ -25,6 +27,8 @@ const SessionResponseEmail = ({
   sessionTime: string;
   topic: string;
   response: string;
+  place?: string;
+  meetingUrl?: string;
 }) => (
   <Html>
     <Head />
@@ -56,6 +60,17 @@ const SessionResponseEmail = ({
             <Text>
               <strong>Tema:</strong> {topic}
             </Text>
+            {place ? (
+              <Text>
+                <strong>Lugar:</strong> {place}
+              </Text>
+            ) : null}
+            {meetingUrl ? (
+              <Text>
+                <strong>Videollamada:</strong>{" "}
+                <Link href={meetingUrl}>{meetingUrl}</Link>
+              </Text>
+            ) : null}
           </Section>
           {response === "accepted" ? (
             <Text style={text}>

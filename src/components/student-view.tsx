@@ -16,6 +16,8 @@ export async function StudentView() {
     topic: string;
     rawDateTime: Date;
     rate: number | null;
+    online: boolean;
+    meetingUrl: string | null;
   }[] = await getStudentSessions();
   const someData: {
     sessionId: number;
