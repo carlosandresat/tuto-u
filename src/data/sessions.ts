@@ -1,6 +1,7 @@
 import { db } from "@/lib/db"
 import { addHours } from "date-fns";
 import { auth } from "@/auth";
+import type { SessionCalendarEvent } from "@/lib/ics";
 
 
 export const getStudentSessions = async () => {
@@ -168,4 +169,59 @@ export const getRequestSummary = async (id: number) => {
       tutor: { select: { firstname: true, lastname: true } },
     },
   });
+};
+
+/**
+ * Evento de calendario de una sesión aceptada, para cualquiera de sus dos
+ * participantes. `null` si la sesión no existe, no es suya o no está aceptada.
+ */
+export const getSessionCalendarEvent = async (
+  id: number
+): Promise<SessionCalendarEvent | null> => {
+  const session = await auth();
+  if (!session?.user?.id) {
+    throw new Error("Unauthorized: no active session.");
+  }
+  const currentUserId = session.user.id;
+  if (!Number.isInteger(id) || id <= 0) {
+    return null;
+  }
+
+  const row = await db.individualSession.findFirst({
+    where: {
+      id,
+      status: "accepted",
+      OR: [{ studentId: currentUserId }, { tutorId: currentUserId }],
+    },
+    select: {
+      id: true,
+      studentId: true,
+      sessionDateTime: true,
+      duration: true,
+      topic: true,
+      online: true,
+      place: true,
+      meetingUrl: true,
+      course: { select: { name: true } },
+      student: { select: { firstname: true, lastname: true } },
+      tutor: { select: { firstname: true, lastname: true } },
+    },
+  });
+  if (!row) {
+    return null;
+  }
+
+  // El evento nombra a la otra persona.
+  const other = row.studentId === currentUserId ? row.tutor : row.student;
+  return {
+    sessionId: row.id,
+    start: row.sessionDateTime,
+    durationMinutes: row.duration,
+    courseName: row.course.name,
+    withName: `${other.firstname} ${other.lastname}`,
+    topic: row.topic,
+    online: row.online,
+    place: row.place,
+    meetingUrl: row.meetingUrl,
+  };
 };

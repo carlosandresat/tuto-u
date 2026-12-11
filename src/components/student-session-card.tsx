@@ -20,6 +20,7 @@ import {
   Clock1,
   MapPin,
   Video,
+  CalendarPlus,
   LibraryBig,
   Hourglass,
   Banknote,
@@ -131,6 +132,18 @@ export function StudentSessionCard({
               className="break-all hover:border-b border-foreground"
             >
               Unirse a la videollamada
+            </a>
+          </div>
+        )}
+        {statusState === "accepted" && rawDateTime > new Date() && (
+          <div className="flex space-x-2">
+            <CalendarPlus />
+            <a
+              href={`/home/sessions/${sessionId}/calendar`}
+              download
+              className="hover:border-b border-foreground"
+            >
+              Agregar a mi calendario
             </a>
           </div>
         )}
