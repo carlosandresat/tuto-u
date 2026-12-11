@@ -11,6 +11,7 @@ import { ClientAvailabilitySchedule } from "@/components/client-time-badges";
 import { PageContainer } from "@/components/page-container";
 import { MentorBadge } from "@/components/mentor-badge";
 import { ModalityBadge } from "@/components/modality-badge";
+import { TutorRating } from "@/components/session-request/tutor-summary";
 
 const durationTranslationMap: Record<string, string> = {
   "0.5h": "30 minutos",
@@ -110,6 +111,14 @@ export default async function Page({ params }: Props) {
             <CardTitle className="text-2xl font-bold">
               {tutorData.name}
             </CardTitle>
+            {isTutor && (
+              <div className="mt-1 flex justify-center sm:justify-start">
+                <TutorRating
+                  rating={tutorData.rating?.rating ?? null}
+                  reviews={tutorData.rating?.reviews ?? 0}
+                />
+              </div>
+            )}
             {(tutorData.isMentor || isTutor) && (
               <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 mt-2">
                 {tutorData.isMentor && <MentorBadge />}

@@ -2,7 +2,12 @@ import { vi, describe, it, expect, beforeEach } from "vitest";
 import { db } from "@/lib/db";
 import { auth } from "@/auth";
 import { getActiveMentorIds } from "@/lib/mentors";
-import { getRatedStudents, getRatedTutors, getTutorRatingSummaries } from "@/data/ratings";
+import {
+  getPublicTutorRating,
+  getRatedStudents,
+  getRatedTutors,
+  getTutorRatingSummaries,
+} from "@/data/ratings";
 
 vi.mock("@/lib/db", () => ({
   db: {
@@ -138,5 +143,31 @@ describe("getTutorRatingSummaries", () => {
     expect(args.where.tutorId).toEqual({ in: ["tutor1", "tutor2"] });
     expectCountedFilter(args.where, "studentRating");
     expect(result).toEqual(new Map([["tutor1", { rating: 4.5, reviews: 2 }]]));
+  });
+});
+
+describe("getPublicTutorRating", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("debería funcionar sin sesión, para el perfil público", async () => {
+    vi.mocked(auth).mockResolvedValue(null as any);
+    vi.mocked(db.individualSession.groupBy).mockResolvedValue([
+      { tutorId: "tutor1", _avg: { studentRating: "4.8" }, _count: { studentRating: 5 } },
+    ] as any);
+
+    expect(await getPublicTutorRating("tutor1")).toEqual({ rating: 4.8, reviews: 5 });
+    const args = vi.mocked(db.individualSession.groupBy).mock.calls[0][0] as any;
+    expectCountedFilter(args.where, "studentRating");
+    // Solo agregados: nada de comentarios ni de quién calificó.
+    expect(args).not.toHaveProperty("select");
+    expect(Object.keys(args).sort()).toEqual(["_avg", "_count", "by", "where"]);
+  });
+
+  it("debería devolver null si el tutor no tiene calificaciones", async () => {
+    vi.mocked(db.individualSession.groupBy).mockResolvedValue([] as any);
+
+    expect(await getPublicTutorRating("tutor1")).toBeNull();
   });
 });

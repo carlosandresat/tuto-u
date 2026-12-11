@@ -119,17 +119,10 @@ export const getRatedStudents = async () => {
   }
 };
 
-/**
- * Promedio público y número de calificaciones de cada tutor, con la misma
- * regla que `getRatedTutors`. Un tutor sin calificaciones no aparece.
- */
-export const getTutorRatingSummaries = async (
+/** Promedio y conteo por tutor, con la misma regla que `getRatedTutors`. */
+const summarizeTutorRatings = async (
   tutorIds: string[]
 ): Promise<Map<string, { rating: number; reviews: number }>> => {
-  const session = await auth();
-  if (!session?.user?.id) {
-    throw new Error("You must be signed in to perform this action");
-  }
   if (tutorIds.length === 0) return new Map();
 
   const rows = await db.individualSession.groupBy({
@@ -146,6 +139,29 @@ export const getTutorRatingSummaries = async (
     ])
   );
 };
+
+/**
+ * Promedio público y número de calificaciones de cada tutor. Un tutor sin
+ * calificaciones no aparece.
+ */
+export const getTutorRatingSummaries = async (
+  tutorIds: string[]
+): Promise<Map<string, { rating: number; reviews: number }>> => {
+  const session = await auth();
+  if (!session?.user?.id) {
+    throw new Error("You must be signed in to perform this action");
+  }
+  return summarizeTutorRatings(tutorIds);
+};
+
+/**
+ * Calificación de un tutor para su perfil público, que se ve sin sesión: solo
+ * el promedio y el conteo, nunca los comentarios ni quién calificó.
+ */
+export const getPublicTutorRating = async (
+  tutorId: string
+): Promise<{ rating: number; reviews: number } | null> =>
+  (await summarizeTutorRatings([tutorId])).get(tutorId) ?? null;
 
 function calculateAverage(ratings: number[]): number {
   return ratings.reduce((acc, cur) => acc + cur, 0) / ratings.length;
