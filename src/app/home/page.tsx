@@ -4,6 +4,7 @@ import { CourseListWithFilter } from "@/components/course-list-with-filter";
 import { TutorsCarousel } from "@/components/tutors-carousel";
 import { PageContainer } from "@/components/page-container";
 import { Footer } from "@/components/footer";
+import { PendingRatings } from "@/components/pending-ratings";
 
 export default function Home() {
   const asignaturas = [
@@ -39,6 +40,8 @@ export default function Home() {
         <p className="text-lg text-muted-foreground mt-2 w-full text-left">
           Estas son las tutorías que has solicitado
         </p>
+
+        <PendingRatings />
 
         <StudentView></StudentView>
 
