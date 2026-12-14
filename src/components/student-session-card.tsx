@@ -12,7 +12,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn, capitalizeMonth } from "@/lib/utils";
-import { formatAppDate, formatAppTime } from "@/lib/app-time";
+import { formatAppClock, formatAppDate } from "@/lib/app-time";
 import { getSessionStatusLabel } from "@/lib/session-status";
 
 import {
@@ -115,7 +115,7 @@ export function StudentSessionCard({
           <Clock1 />
           <p>
             {" "}
-            {formatAppTime(rawDateTime)}
+            {formatAppClock(rawDateTime)}
           </p>
         </div>
         <div className="flex space-x-2">
