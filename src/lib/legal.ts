@@ -20,5 +20,5 @@ export const LEGAL_CONTACT_EMAIL = "carlosarevalodev@gmail.com";
 export const TERMS_VERSION = "2026-12-21";
 
 // Al cambiar el contenido de un documento, actualiza su fecha.
-export const TERMS_LAST_UPDATED = "11 de diciembre de 2026";
+export const TERMS_LAST_UPDATED = "21 de diciembre de 2026";
 export const PRIVACY_LAST_UPDATED = "21 de diciembre de 2026";

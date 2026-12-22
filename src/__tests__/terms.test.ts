@@ -41,7 +41,7 @@ describe("proxy - aceptación de los términos", () => {
     );
   });
 
-  it.each([["/accept-terms"], ["/terms"], ["/privacy"], ["/"], ["/ana/profile"], ["/api/auth/signout"]])(
+  it.each([["/accept-terms"], ["/account"], ["/account/export"], ["/terms"], ["/privacy"], ["/"], ["/ana/profile"], ["/api/auth/signout"]])(
     "NO debería redirigir desde %s",
     (path) => {
       expect(visit(path, pending)).toBeNull();

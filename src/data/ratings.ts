@@ -30,6 +30,7 @@ export const getRatedTutors = async () => {
   try {
     const ratedTutors = await db.user.findMany({
       where: {
+        deletedAt: null,
         tutorSessions: {
           // Assuming `tutorSessions` is the relation name in the User model for sessions where the user is a tutor
           some: countedSessionWhere("studentRating"),
@@ -80,6 +81,7 @@ export const getRatedStudents = async () => {
   try {
     const ratedStudents = await db.user.findMany({
       where: {
+        deletedAt: null,
         studentSessions: {
           // Assuming `tutorSessions` is the relation name in the User model for sessions where the user is a tutor
           some: countedSessionWhere("tutorRating"),

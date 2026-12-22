@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { ContactEmailLink, LegalDocument, type LegalSection } from "@/components/legal/legal-document";
 import {
   LEGAL_CONTROLLER_DESCRIPTION,
   LEGAL_CONTROLLER_NAME,
   TERMS_LAST_UPDATED,
 } from "@/lib/legal";
+import { ACCOUNT_ROUTE } from "@/routes";
 
 export const metadata: Metadata = {
   title: "Términos y Condiciones | Tuto-U",
@@ -176,8 +178,11 @@ const sections: LegalSection[] = [
           a la integridad académica.
         </p>
         <p>
-          Puedes pedir la eliminación de tu cuenta cuando quieras escribiendo a <ContactEmailLink /> desde tu correo
-          institucional.
+          Puedes eliminar tu cuenta cuando quieras desde{" "}
+          <Link href={ACCOUNT_ROUTE} className="underline underline-offset-4">
+            Tu cuenta y tus datos
+          </Link>
+          . Tus tutorías pendientes se cancelan.
         </p>
       </>
     ),

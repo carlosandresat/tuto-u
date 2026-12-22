@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/admin";
+import { purgeExpiredContacts } from "@/lib/account-deletion";
 
 // DELIBERATE PII EXCEPTION: everywhere else in this codebase (see src/data/sessions.ts)
 // tutor/student email and whatsapp are only returned once a session's status is
@@ -7,10 +8,29 @@ import { requireAdmin } from "@/lib/admin";
 // filed report needs to contact both parties regardless of the underlying session's
 // status. Do not "fix" this back to a status check.
 
+const RETAINED_CONTACT_SELECT = { select: { fullname: true, email: true } } as const;
+
+type ReportParty = {
+  firstname: string | null;
+  lastname: string | null;
+  email: string | null;
+  retainedContact?: { fullname: string; email: string } | null;
+};
+
+/** Una cuenta eliminada con un reporte reciente conserva un tiempo su contacto. */
+const partyIdentity = (party: ReportParty) =>
+  party.retainedContact
+    ? {
+        fullname: `${party.retainedContact.fullname} (cuenta eliminada)`,
+        email: party.retainedContact.email,
+      }
+    : { fullname: `${party.firstname} ${party.lastname}`, email: party.email || "" };
+
 export const getReports = async () => {
   await requireAdmin();
 
   try {
+    await purgeExpiredContacts();
     const reports = await db.sessionReport.findMany({
       orderBy: { createdAt: "desc" },
       include: {
@@ -20,6 +40,7 @@ export const getReports = async () => {
             lastname: true,
             email: true,
             whatsapp: true,
+            retainedContact: RETAINED_CONTACT_SELECT,
           },
         },
         session: {
@@ -39,6 +60,7 @@ export const getReports = async () => {
                 lastname: true,
                 email: true,
                 whatsapp: true,
+                retainedContact: RETAINED_CONTACT_SELECT,
               },
             },
             tutor: {
@@ -48,6 +70,7 @@ export const getReports = async () => {
                 lastname: true,
                 email: true,
                 whatsapp: true,
+                retainedContact: RETAINED_CONTACT_SELECT,
               },
             },
           },
@@ -61,15 +84,18 @@ export const getReports = async () => {
           ? report.session.tutor
           : report.session.student;
 
+      const reporter = partyIdentity(report.reporter);
+      const other = partyIdentity(counterpart);
+
       return {
         reportId: report.id,
         description: report.description,
         createdAt: report.createdAt,
-        reporterFullname: `${report.reporter.firstname} ${report.reporter.lastname}`,
-        reporterEmail: report.reporter.email || "",
+        reporterFullname: reporter.fullname,
+        reporterEmail: reporter.email,
         reporterWhatsapp: report.reporter.whatsapp,
-        counterpartFullname: `${counterpart.firstname} ${counterpart.lastname}`,
-        counterpartEmail: counterpart.email || "",
+        counterpartFullname: other.fullname,
+        counterpartEmail: other.email,
         counterpartWhatsapp: counterpart.whatsapp,
         sessionId: report.sessionId,
         sessionDateTime: report.session.sessionDateTime,

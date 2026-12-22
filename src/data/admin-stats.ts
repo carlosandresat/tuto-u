@@ -579,7 +579,7 @@ export const getTutorSupply = async (): Promise<TutorSupply> => {
       db.user.count({ where: { tutorCourses: { some: {} } } }),
       db.user.count({ where: { availabilities: { some: {} } } }),
       db.user.count({ where: { tutor_pricing: { some: {} } } }),
-      db.user.count(),
+      db.user.count({ where: { deletedAt: null } }),
     ]);
 
     return {

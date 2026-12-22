@@ -61,6 +61,10 @@ model User {
   // versión (TERMS_VERSION en src/lib/legal.ts). Null si nunca aceptó.
   termsAcceptedAt DateTime?                  @map("terms_accepted_at")
   termsVersion    String?                    @map("terms_version")
+  // Cuenta eliminada: la fila queda sin datos personales porque sus tutorías son
+  // también historial de la otra persona. Ver src/lib/account-deletion.ts.
+  deletedAt       DateTime?                  @map("deleted_at")
+  retainedContact DeletedAccountContact?
   description     String?
   whatsapp        String?
   accounts        Account[]
@@ -84,6 +88,20 @@ model User {
 
   @@unique([universityId, username])
    @@map("users")
+}
+
+// Nombre y correo de una cuenta eliminada que tenía un reporte reciente, para que
+// los administradores puedan atenderlo. Solo se guarda en ese caso y se borra al
+// vencer `expiresAt` (ver src/lib/account-deletion.ts).
+model DeletedAccountContact {
+  userId    String   @id @map("user_id")
+  fullname  String
+  email     String
+  expiresAt DateTime @map("expires_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("deleted_account_contacts")
 }
 
 enum UserRole {

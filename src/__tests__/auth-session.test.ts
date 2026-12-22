@@ -87,7 +87,7 @@ describe("auth - sesiones tras un cambio de contraseña", () => {
     expect(result).toBeNull();
     expect(db.user.findUnique).toHaveBeenCalledWith({
       where: { id: "u1" },
-      select: { passwordChangedAt: true, termsVersion: true },
+      select: { passwordChangedAt: true, termsVersion: true, deletedAt: true },
     });
   });
 
@@ -119,6 +119,17 @@ describe("auth - sesiones tras un cambio de contraseña", () => {
     vi.mocked(db.user.findUnique).mockResolvedValue(null);
 
     expect(await validateTokenAgainstPasswordChange({ sub: "u1", authTimeMs: 1 })).toBeNull();
+  });
+
+  it("debería invalidar la sesión cuando la cuenta fue eliminada", async () => {
+    vi.mocked(db.user.findUnique).mockResolvedValue({
+      passwordChangedAt: null,
+      deletedAt: new Date(),
+    } as any);
+
+    expect(
+      await validateTokenAgainstPasswordChange({ sub: "u1", authTimeMs: Date.now() })
+    ).toBeNull();
   });
 
   it("debería mantener la sesión si la base falla, sin lanzar", async () => {

@@ -31,6 +31,12 @@ export const AcceptTermsSchema = z.object({
     }),
 });
 
+export const DeleteAccountSchema = z.object({
+  password: z
+    .string({ required_error: "Ingresa tu contraseña para confirmar" })
+    .min(1, "Ingresa tu contraseña para confirmar"),
+});
+
 export const RegisterSchema = z.object({
   firstname: z
     .string({

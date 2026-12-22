@@ -2,6 +2,8 @@ import authConfig from "@/auth.config"
 import NextAuth from "next-auth"
 import {
     ACCEPT_TERMS_ROUTE,
+    ACCOUNT_EXPORT_ROUTE,
+    ACCOUNT_ROUTE,
     CALLBACK_URL_PARAM,
     apiAuthPrefix,
     authRoutes,
@@ -46,7 +48,8 @@ export const proxy = auth((req) => {
 
     // Cuentas que no han aceptado la versión vigente de los Términos: la aceptan
     // antes de seguir. Las páginas públicas quedan abiertas (hay que poder
-    // leer /terms y /privacy). Solo con `false` explícito: si la base falló,
+    // leer /terms y /privacy), igual que las de descargar los datos y eliminar
+    // la cuenta. Solo con `false` explícito: si la base falló,
     // el dato no se conoce y no se bloquea a nadie.
     //
     // Los POST (server actions) pasan: tras el login la URL sigue siendo la
@@ -56,7 +59,7 @@ export const proxy = auth((req) => {
         req.method !== "POST" &&
         req.auth?.termsAccepted === false &&
         !isPublicRoute &&
-        nextUrl.pathname !== ACCEPT_TERMS_ROUTE
+        ![ACCEPT_TERMS_ROUTE, ACCOUNT_ROUTE, ACCOUNT_EXPORT_ROUTE].includes(nextUrl.pathname)
     ){
         const acceptUrl = new URL(ACCEPT_TERMS_ROUTE, nextUrl);
         acceptUrl.searchParams.set(CALLBACK_URL_PARAM, `${nextUrl.pathname}${nextUrl.search}`);
