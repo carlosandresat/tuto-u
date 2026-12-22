@@ -82,24 +82,7 @@ export default function Home() {
             <CourseListWithFilter asignaturas={asignaturas} />
           </div>
         </section>
-        <section className="w-full bg-secondary py-12 md:py-24 lg:py-32 mt-2">
-          <div className="container px-4 md:px-6">
-            <div className="flex flex-col items-center space-y-4 text-center">
-              <div className="space-y-2">
-                <h2 className="text-2xl font-bold tracking-tighter sm:text-3xl md:text-4xl">
-                  Cuenta Regresiva
-                </h2>
-                <p className="mx-auto max-w-xl text-gray-500 md:text-xl dark:text-gray-400">
-                  Inicio del Próximo Semestre
-                </p>
-                <CountdownTimer />
-                <p className="mx-auto max-w-xl text-gray-500 md:text-xl dark:text-gray-400 pt-2">
-                  11 de Agosto de 2026 - 7:00 AM
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
+        <CountdownTimer />
       </PageContainer>
       <Footer size="full" />
     </>
