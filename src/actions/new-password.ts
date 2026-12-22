@@ -1,10 +1,12 @@
 "use server";
 
 import * as z from "zod";
+import { headers } from "next/headers";
 import bcrypt from "bcryptjs";
 import { NewPasswordSchema } from "@/schemas";
 import { getPasswordResetTokenByToken } from "@/data/password-reset-token";
 import { db } from "@/lib/db";
+import { clearLoginAttempts, getClientIp } from "@/lib/login-throttle";
 
 export const newPassword = async (
   values: z.infer<typeof NewPasswordSchema>,
@@ -56,6 +58,8 @@ export const newPassword = async (
       where: { id: existingToken.id },
     }),
   ]);
+
+  await clearLoginAttempts(existingToken.email, getClientIp(await headers()));
 
   return { success: "¡Contraseña actualizada!" };
 };

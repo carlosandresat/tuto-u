@@ -5,6 +5,7 @@ import { LoginSchema, RegisterSchema } from "@/schemas";
 import bcrypt from "bcryptjs";
 import { signIn } from "@/auth";
 import { safeCallbackUrl } from "@/routes";
+import { headers } from "next/headers";
 import { AuthError } from "next-auth";
 import { db } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
@@ -18,8 +19,19 @@ import {
 import { sendVerificationCodeEmail } from "@/lib/mail";
 import { setPendingVerificationEmail } from "@/lib/verification-cookie";
 import { DUMMY_PASSWORD_HASH } from "@/auth.config";
+import {
+  LOGIN_BLOCKED_CODE,
+  LOGIN_BLOCKED_MESSAGE,
+  getClientIp,
+  releaseLoginAttempt,
+  reserveLoginAttempt,
+} from "@/lib/login-throttle";
 
 const verificationEnforced = () => process.env.EMAIL_VERIFICATION_ENFORCED !== "false";
+
+/** redirect() lanza: signIn() termina así cuando el inicio de sesión funcionó. */
+const isRedirect = (error: unknown): boolean =>
+  String((error as { digest?: unknown } | null)?.digest ?? "").startsWith("NEXT_REDIRECT");
 
 const LOGIN_FAILED_ERROR = "No se pudo iniciar sesión. Inténtalo de nuevo.";
 
@@ -49,6 +61,13 @@ export const login = async (values: z.infer<typeof LoginSchema>, callbackUrl?: s
 
   const { email, password } = validatedFields.data;
 
+  // Antes de tocar la cuenta o la contraseña: el bloqueo responde igual exista
+  // o no el correo.
+  const ip = getClientIp(await headers());
+  if (!(await reserveLoginAttempt("form", email, ip))) {
+    return { error: LOGIN_BLOCKED_MESSAGE };
+  }
+
   if (verificationEnforced()) {
     try {
       const existingUser = await db.user.findUnique({ where: { email } });
@@ -73,6 +92,7 @@ export const login = async (values: z.infer<typeof LoginSchema>, callbackUrl?: s
       );
 
       if (isUnverified && passwordsMatch) {
+        await releaseLoginAttempt("form", email, ip);
         await setPendingVerificationEmail(email);
         // Una contraseña incorrecta contra una cuenta sin verificar NO entra
         // a este bloque: cae directo a signIn() de abajo, authorize() devuelve
@@ -123,10 +143,16 @@ export const login = async (values: z.infer<typeof LoginSchema>, callbackUrl?: s
     if (error instanceof AuthError) {
       switch (error.type) {
         case "CredentialsSignin":
+          if ((error as AuthError & { code?: string }).code === LOGIN_BLOCKED_CODE) {
+            return { error: LOGIN_BLOCKED_MESSAGE };
+          }
           return { error: "¡Credenciales inválidas!" };
         default:
           return { error: "¡Algo está mal!" };
       }
+    }
+    if (isRedirect(error)) {
+      await releaseLoginAttempt("form", email, ip);
     }
     throw error;
   }

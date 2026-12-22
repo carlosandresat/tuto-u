@@ -53,7 +53,25 @@ vi.mock("@/lib/verification-cookie", () => ({
   clearPendingVerificationEmail: vi.fn(),
 }));
 
+vi.mock("next/headers", () => ({
+  headers: vi.fn(async () => new Headers({ "x-real-ip": "203.0.113.7" })),
+}));
+
+vi.mock("@/lib/login-throttle", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/login-throttle")>()),
+  reserveLoginAttempt: vi.fn(),
+  releaseLoginAttempt: vi.fn(),
+}));
+
 import bcrypt from "bcryptjs";
+import { headers } from "next/headers";
+import { AuthError } from "next-auth";
+import {
+  LOGIN_BLOCKED_CODE,
+  LOGIN_BLOCKED_MESSAGE,
+  releaseLoginAttempt,
+  reserveLoginAttempt,
+} from "@/lib/login-throttle";
 import { db } from "@/lib/db";
 import { TERMS_VERSION } from "@/lib/legal";
 import { signIn } from "@/auth";
@@ -90,6 +108,42 @@ describe("actions/login - verificación de correo", () => {
     vi.resetAllMocks();
     process.env.EMAIL_VERIFICATION_ENFORCED = "true";
     vi.mocked(sendVerificationCodeEmail).mockResolvedValue({ ok: true });
+    vi.mocked(headers).mockResolvedValue(new Headers({ "x-real-ip": "203.0.113.7" }) as any);
+    vi.mocked(reserveLoginAttempt).mockResolvedValue(true);
+  });
+
+  describe("login - límite de intentos", () => {
+    const credentials = { email: YACHAY_EMAIL, password: "password123" };
+
+    it("NO debería consultar la cuenta ni llamar a signIn cuando hay bloqueo", async () => {
+      vi.mocked(reserveLoginAttempt).mockResolvedValue(false);
+      expect(await login(credentials)).toEqual({ error: LOGIN_BLOCKED_MESSAGE });
+      expect(reserveLoginAttempt).toHaveBeenCalledWith("form", YACHAY_EMAIL, "203.0.113.7");
+      expect(db.user.findUnique).not.toHaveBeenCalled();
+      expect(signIn).not.toHaveBeenCalled();
+    });
+
+    it("debería mostrar el mismo aviso cuando el bloqueo viene de authorize", async () => {
+      const error = Object.assign(new AuthError("CredentialsSignin"), { code: LOGIN_BLOCKED_CODE });
+      error.type = "CredentialsSignin" as any;
+      vi.mocked(signIn).mockRejectedValue(error);
+      expect(await login(credentials)).toEqual({ error: LOGIN_BLOCKED_MESSAGE });
+    });
+
+    it("NO debería liberar el intento cuando la contraseña es incorrecta", async () => {
+      const error = new AuthError("CredentialsSignin");
+      error.type = "CredentialsSignin" as any;
+      vi.mocked(signIn).mockRejectedValue(error);
+      expect(await login(credentials)).toEqual({ error: "¡Credenciales inválidas!" });
+      expect(releaseLoginAttempt).not.toHaveBeenCalled();
+    });
+
+    it("debería liberar el intento cuando signIn redirige", async () => {
+      const redirect = Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;push;/home;303;" });
+      vi.mocked(signIn).mockRejectedValue(redirect);
+      await expect(login(credentials)).rejects.toBe(redirect);
+      expect(releaseLoginAttempt).toHaveBeenCalledWith("form", YACHAY_EMAIL, "203.0.113.7");
+    });
   });
 
   describe("login", () => {
