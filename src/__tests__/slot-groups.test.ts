@@ -5,7 +5,10 @@ import {
   formatRating,
   formatTutorCount,
   getDayPeriod,
+  getTutorsForSlot,
   groupSlotsByPeriod,
+  resolveDuration,
+  type TutorOption,
 } from "@/lib/slot-groups";
 
 // Viernes 11 de diciembre de 2026, 15:00 en Ecuador.
@@ -57,5 +60,45 @@ describe("agrupación de horarios libres", () => {
     expect(formatDurationShort(30)).toBe("30 min");
     expect(formatDurationShort(90)).toBe("1,5 h");
     expect(formatDurationShort(120)).toBe("2 h");
+  });
+});
+
+describe("duraciones que se ofrecen en el formulario", () => {
+  const tutor = (id: string) =>
+    ({
+      id,
+      pricing: [
+        { duration: 60, price: "5.00" },
+        { duration: 120, price: "9.00" },
+      ],
+    }) as TutorOption;
+
+  it("debería dejar a cada tutor solo los precios de lo que cabe a esa hora", () => {
+    const free = getTutorsForSlot([tutor("a"), tutor("b"), tutor("c")], {
+      start: "2026-12-12T15:00:00.000Z",
+      tutors: [
+        { id: "a", durations: [60] },
+        { id: "c", durations: [60, 120] },
+      ],
+    });
+
+    expect(free.map((t) => [t.id, t.pricing.map((p) => p.duration)])).toEqual([
+      ["a", [60]],
+      ["c", [60, 120]],
+    ]);
+  });
+
+  it("debería conservar la duración elegida solo si todavía cabe", () => {
+    const options = [{ duration: 60 }, { duration: 90 }];
+
+    expect(resolveDuration(options, "90")).toBe("90");
+    expect(resolveDuration(options, "120")).toBe("");
+    expect(resolveDuration(options, "")).toBe("");
+  });
+
+  it("debería elegir sola la única duración que cabe", () => {
+    expect(resolveDuration([{ duration: 60 }], "")).toBe("60");
+    expect(resolveDuration([{ duration: 60 }], "120")).toBe("60");
+    expect(resolveDuration([], "60")).toBe("");
   });
 });

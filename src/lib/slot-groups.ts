@@ -24,10 +24,39 @@ export type TutorOption = {
   reviews: number;
 };
 
-/** Una hora de inicio (instante UTC en ISO) y quiénes están libres. */
-export type FreeSlot = { start: string; tutorIds: string[] };
+/**
+ * Una hora de inicio (instante UTC en ISO), quiénes están libres y qué
+ * duraciones (minutos) caben con cada uno.
+ */
+export type FreeSlot = { start: string; tutors: { id: string; durations: number[] }[] };
 
 export type CourseSlots = { tutors: TutorOption[]; slots: FreeSlot[] };
+
+/** Precios de las duraciones que caben. */
+export function pricingThatFits<T extends { duration: number }>(
+  pricing: T[],
+  durations: number[]
+): T[] {
+  return pricing.filter((row) => durations.includes(row.duration));
+}
+
+/** Tutores libres a una hora, cada uno solo con los precios de lo que cabe. */
+export function getTutorsForSlot(tutors: TutorOption[], slot: FreeSlot): TutorOption[] {
+  return tutors.flatMap((tutor) => {
+    const free = slot.tutors.find((t) => t.id === tutor.id);
+    return free ? [{ ...tutor, pricing: pricingThatFits(tutor.pricing, free.durations) }] : [];
+  });
+}
+
+/**
+ * Duración del formulario tras cambiar de hora o de tutor: conserva la elegida
+ * si aún cabe; si no, la única que haya o ninguna.
+ */
+export function resolveDuration(pricing: { duration: number }[], current: string): string {
+  const options = pricing.map((row) => row.duration.toString());
+  if (options.includes(current)) return current;
+  return options.length === 1 ? options[0] : "";
+}
 
 export const WEEKDAY_SHORT = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
 

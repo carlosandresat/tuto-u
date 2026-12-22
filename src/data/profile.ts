@@ -1,11 +1,8 @@
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { isActiveMentor } from "@/lib/mentors";
-import { getBusyIntervals, listFreeSlots } from "@/lib/tutor-availability";
-import { BOOKING_HORIZON_DAYS } from "@/lib/booking-rules";
+import { getBusyIntervalsForBooking, listFreeSlots } from "@/lib/tutor-availability";
 import { getPublicTutorRating, getTutorRatingSummaries } from "@/data/ratings";
-
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 export const getUserProfile = async (username: string) => {
     try{
@@ -101,14 +98,14 @@ export const getTutorFormData = async (username: string) => {
     }
 
     const now = new Date();
-    const horizonEnd = new Date(now.getTime() + BOOKING_HORIZON_DAYS * MS_PER_DAY);
     const [busy, ratings, isMentor] = await Promise.all([
-      getBusyIntervals([user.id], now, horizonEnd),
+      getBusyIntervalsForBooking([user.id], now),
       getTutorRatingSummaries([user.id]),
       isActiveMentor(user.id),
     ]);
     const freeSlots = listFreeSlots({
       availability: user.availabilities,
+      durations: user.tutor_pricing.map((p) => p.duration),
       busy: busy.get(user.id) ?? [],
       now,
     });
@@ -128,8 +125,11 @@ export const getTutorFormData = async (username: string) => {
         course: tc.course.name,
         isLeveling: tc.course.isLeveling,
       })),
-      /** Horas de inicio libres (ISO UTC) de los próximos días. */
-      freeSlots: freeSlots.map((start) => start.toISOString()),
+      /** Horas de inicio libres (ISO UTC) de los próximos días y las duraciones que caben. */
+      freeSlots: freeSlots.map(({ start, durations }) => ({
+        start: start.toISOString(),
+        durations,
+      })),
       pricing: user.tutor_pricing.map((p) => ({
         duration: p.duration,
         price: Number(p.price),

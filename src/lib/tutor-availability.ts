@@ -13,38 +13,49 @@ const MS_PER_HOUR = 60 * MS_PER_MINUTE;
 // Ninguna sesión dura un día: basta mirar 24 h hacia atrás para encontrar
 // las que todavía ocupan al tutor al inicio de una ventana.
 const BUSY_LOOKBACK_MS = 24 * MS_PER_HOUR;
+const HOURS_PER_WEEK = 7 * 24;
 
 /**
- * Bloques semanales UTC que cubren una hora de inicio.
- *
- * El tutor declara bloques de 2 h: una fila `{ dayOfWeek, timeSlot }` cubre
- * `timeSlot` y la hora siguiente. Por eso una sesión que empieza a la hora H
- * cae dentro de lo declarado si existe la fila de H o la de H-1 (con paso de
- * día a medianoche). Es la regla de `listFreeSlots`.
+ * Horas de la semana UTC (0 = domingo 00:00 … 167 = sábado 23:00) que cubren
+ * los bloques declarados. Única definición de la regla: cada fila
+ * `{ dayOfWeek, timeSlot }` es un bloque de 2 h, así que cubre `timeSlot` y la
+ * hora siguiente, también al cruzar la medianoche o el fin de semana UTC.
  */
-export function slotCandidates({ dayOfWeek, timeSlot }: WeeklySlot): WeeklySlot[] {
-  const previousTimeSlot = timeSlot === 0 ? 23 : timeSlot - 1;
-  const previousDayOfWeek = timeSlot === 0 ? (dayOfWeek + 6) % 7 : dayOfWeek;
-  return [
-    { dayOfWeek, timeSlot },
-    { dayOfWeek: previousDayOfWeek, timeSlot: previousTimeSlot },
-  ];
+function declaredWeekHours(availability: WeeklySlot[]): Set<number> {
+  return new Set(
+    availability.flatMap(({ dayOfWeek, timeSlot }) => {
+      const hour = dayOfWeek * 24 + timeSlot;
+      return [hour, (hour + 1) % HOURS_PER_WEEK];
+    })
+  );
 }
 
-/** ¿El tutor declaró disponibilidad para una sesión que empieza en este instante UTC? */
-export async function isSlotDeclared(
+/** Minutos seguidos declarados desde `start`: 0 si no lo está, `Infinity` si es toda la semana. */
+function minutesUntilUndeclared(weekHours: Set<number>, start: Date): number {
+  const firstHour = start.getUTCDay() * 24 + start.getUTCHours();
+  let hours = 0;
+  while (weekHours.has((firstHour + hours) % HOURS_PER_WEEK)) {
+    hours++;
+    if (hours === HOURS_PER_WEEK) return Infinity;
+  }
+  if (hours === 0) return 0;
+  return hours * 60 - (start.getTime() % MS_PER_HOUR) / MS_PER_MINUTE;
+}
+
+/**
+ * Minutos seguidos que el tutor tiene declarados desde este instante UTC. Una
+ * sesión cabe si su duración no los supera; 0 significa que ni siquiera el
+ * inicio está declarado.
+ */
+export async function getDeclaredMinutes(
   tutorId: string,
   sessionDateTimeUtc: Date | string
-): Promise<boolean> {
-  const start = new Date(sessionDateTimeUtc);
-  const slot = await db.tutorAvailability.findFirst({
-    where: {
-      tutorId,
-      OR: slotCandidates({ dayOfWeek: start.getUTCDay(), timeSlot: start.getUTCHours() }),
-    },
-    select: { id: true },
+): Promise<number> {
+  const availability = await db.tutorAvailability.findMany({
+    where: { tutorId },
+    select: { dayOfWeek: true, timeSlot: true },
   });
-  return slot !== null;
+  return minutesUntilUndeclared(declaredWeekHours(availability), new Date(sessionDateTimeUtc));
 }
 
 /** Tiempo que una sesión aceptada ocupa al tutor: `[start, start + duration)`, en minutos. */
@@ -64,28 +75,39 @@ export function overlapsBusy(
   });
 }
 
+/** Minutos desde `start` hasta la próxima sesión aceptada; 0 si una ya lo ocupa. */
+function minutesUntilBusy(start: Date, busy: BusyInterval[]): number {
+  const s = start.getTime();
+  const pending = busy
+    .filter((b) => b.start.getTime() + b.duration * MS_PER_MINUTE > s)
+    .map((b) => (b.start.getTime() - s) / MS_PER_MINUTE);
+  return Math.max(0, Math.min(Infinity, ...pending));
+}
+
 /**
- * Horas de inicio (instantes UTC, en punto) que un tutor puede recibir:
- * declaradas en su disponibilidad semanal (regla de bloques de 2 h), dentro
- * del horario que ofrece la app (FIRST_START_HOUR–LAST_START_HOUR en
- * Ecuador), con la anticipación mínima y sin chocar con una sesión aceptada.
- * Una hora cuenta como libre si su primera hora no está ocupada; la duración
- * elegida se vuelve a comprobar al solicitar (`hasAcceptedConflict`).
+ * Horas de inicio (instantes UTC, en punto) que un tutor puede recibir, cada
+ * una con las duraciones de `durations` que caben enteras: dentro de lo
+ * declarado y antes de la próxima sesión aceptada. Los inicios respetan el
+ * horario que ofrece la app (FIRST_START_HOUR–LAST_START_HOUR en Ecuador) y la
+ * anticipación mínima; si no cabe ninguna duración, el inicio no aparece.
+ * `requestIndividualSession` repite estas comprobaciones al solicitar.
  */
 export function listFreeSlots({
   availability,
+  durations,
   busy,
   now,
   horizonDays = BOOKING_HORIZON_DAYS,
 }: {
   availability: WeeklySlot[];
+  durations: number[];
   busy: BusyInterval[];
   now: Date;
   horizonDays?: number;
-}): Date[] {
-  const declared = new Set(availability.map((a) => a.dayOfWeek * 24 + a.timeSlot));
+}): { start: Date; durations: number[] }[] {
+  const weekHours = declaredWeekHours(availability);
   const first = Math.ceil((now.getTime() + MIN_ADVANCE_MS) / MS_PER_HOUR) * MS_PER_HOUR;
-  const slots: Date[] = [];
+  const slots: { start: Date; durations: number[] }[] = [];
 
   for (
     let start = new Date(first);
@@ -94,15 +116,27 @@ export function listFreeSlots({
   ) {
     if (!isOfferedStartTime(start)) continue;
 
-    const isDeclared = slotCandidates({
-      dayOfWeek: start.getUTCDay(),
-      timeSlot: start.getUTCHours(),
-    }).some((c) => declared.has(c.dayOfWeek * 24 + c.timeSlot));
-    if (!isDeclared || overlapsBusy(start, 60, busy)) continue;
-
-    slots.push(start);
+    const freeMinutes = Math.min(
+      minutesUntilUndeclared(weekHours, start),
+      minutesUntilBusy(start, busy)
+    );
+    const fitting = durations.filter((duration) => duration <= freeMinutes);
+    if (fitting.length > 0) slots.push({ start, durations: fitting });
   }
   return slots;
+}
+
+/**
+ * Sesiones aceptadas que pueden limitar los horarios que se ofrecen desde
+ * `now`. Mira un día más allá del último inicio posible: una sesión que empiece
+ * justo después también recorta la duración de ese inicio.
+ */
+export function getBusyIntervalsForBooking(
+  tutorIds: string[],
+  now: Date
+): Promise<Map<string, BusyInterval[]>> {
+  const until = new Date(now.getTime() + (BOOKING_HORIZON_DAYS + 1) * 24 * MS_PER_HOUR);
+  return getBusyIntervals(tutorIds, now, until);
 }
 
 /** `db` o el cliente de una transacción. */
@@ -112,7 +146,7 @@ type SessionReader = Pick<Prisma.TransactionClient, "individualSession">;
  * Sesiones aceptadas de cada tutor que pueden ocuparlo entre `from` y `to`,
  * sin contar `ignoredSessionId`.
  */
-export async function getBusyIntervals(
+async function getBusyIntervals(
   tutorIds: string[],
   from: Date,
   to: Date,

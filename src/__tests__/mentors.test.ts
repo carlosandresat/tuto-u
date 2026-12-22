@@ -29,7 +29,7 @@ vi.mock("@/lib/db", () => {
       userAchievement: { findMany: vi.fn(), createMany: vi.fn() },
       individualSession: { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() },
       tutorCourse: { findFirst: vi.fn() },
-      tutorAvailability: { findFirst: vi.fn() },
+      tutorAvailability: { findMany: vi.fn() },
       $transaction: vi.fn(),
     },
   };
@@ -189,7 +189,9 @@ describe("programa de mentores", () => {
         id: 1,
         tutor: { sessionModality: "BOTH" },
       } as any);
-      vi.mocked(db.tutorAvailability.findFirst).mockResolvedValue({ id: 1 } as any);
+      vi.mocked(db.tutorAvailability.findMany).mockResolvedValue([
+        { dayOfWeek: 2, timeSlot: 15 },
+      ] as any);
       vi.mocked(db.individualSession.findFirst).mockResolvedValue(null);
       vi.mocked(db.individualSession.findMany).mockResolvedValue([]);
       vi.mocked(db.individualSession.create).mockResolvedValue({ id: 1 } as any);
