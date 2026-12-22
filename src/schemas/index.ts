@@ -52,6 +52,13 @@ export const RegisterSchema = z.object({
     })
     .min(8, "La contraseña debe contener mínimo 8 caracteres")
     .max(16, "La contraseña debe contener máximo 16 caracteres"),
+  acceptTerms: z
+    .boolean({
+      required_error: "Debes aceptar los Términos y la Política de Privacidad",
+    })
+    .refine((accepted) => accepted, {
+      message: "Debes aceptar los Términos y la Política de Privacidad",
+    }),
 });
 
 export const UserPricingSchema = z.object({
