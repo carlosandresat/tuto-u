@@ -4,7 +4,7 @@
  * Archivo puro (solo depende de `app-time`, también puro): lo importan los
  * esquemas (cliente y servidor) y el cálculo de horarios libres.
  */
-import { getAppHour } from "@/lib/app-time";
+import { getAppHour, utcSlotToAppSlot, type WeeklySlot } from "@/lib/app-time";
 
 const MS_PER_HOUR = 60 * 60 * 1000;
 
@@ -17,6 +17,17 @@ export const BOOKING_HORIZON_DAYS = 14;
 /** Primera y última hora de inicio que se ofrecen, en hora de Ecuador. */
 export const FIRST_START_HOUR = 8;
 export const LAST_START_HOUR = 23;
+
+/**
+ * Horas de Ecuador en las que un tutor puede declarar un bloque de 2 h. Única
+ * definición: de aquí salen los botones del formulario y lo que acepta el servidor.
+ */
+export const AVAILABILITY_HOURS: readonly number[] = [8, 10, 12, 14, 16, 18, 20, 22];
+
+/** ¿El bloque UTC empieza en una de las horas que ofrece el formulario? */
+export function isOfferedAvailabilitySlot(slot: WeeklySlot): boolean {
+  return AVAILABILITY_HOURS.includes(utcSlotToAppSlot(slot).timeSlot);
+}
 
 /** ¿El instante cae dentro de los días en los que se ofrecen horarios? El límite se incluye. */
 export function isWithinBookingHorizon(

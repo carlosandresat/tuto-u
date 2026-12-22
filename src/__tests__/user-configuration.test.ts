@@ -12,8 +12,8 @@ import { revalidatePath } from "next/cache";
 import {
   availabilityToFormValues,
   formValuesToAvailability,
-  formatHourLabel,
 } from "@/components/profile-availability-form";
+import { AVAILABILITY_HOURS } from "@/lib/booking-rules";
 
 vi.mock("@/lib/db", () => ({
   db: {
@@ -167,14 +167,15 @@ describe("Server Actions - user-configuration", () => {
     });
 
     it.each([
-      ["un día fuera de rango", [{ dayOfWeek: 7, timeSlot: 10 }]],
+      ["un día fuera de rango", [{ dayOfWeek: 7, timeSlot: 13 }]],
       ["una hora fuera de rango", [{ dayOfWeek: 1, timeSlot: 24 }]],
-      ["una hora no entera", [{ dayOfWeek: 1, timeSlot: 10.5 }]],
+      ["una hora no entera", [{ dayOfWeek: 1, timeSlot: 13.5 }]],
+      ["una hora sin botón en el formulario", [{ dayOfWeek: 1, timeSlot: 14 }]],
       [
         "bloques repetidos",
         [
-          { dayOfWeek: 1, timeSlot: 10 },
-          { dayOfWeek: 1, timeSlot: 10 },
+          { dayOfWeek: 1, timeSlot: 13 },
+          { dayOfWeek: 1, timeSlot: 13 },
         ],
       ],
     ])("debería rechazar %s", async (_caso, entries) => {
@@ -267,7 +268,7 @@ describe("Server Actions - user-configuration", () => {
 });
 
 describe("Formulario de disponibilidad - hora de Ecuador", () => {
-  const timeOptions = ["8", "10", "12", "14", "16", "18", "20", "22"];
+  const timeOptions = AVAILABILITY_HOURS.map(String);
   const dias = [0, 1, 2, 3, 4, 5, 6];
 
   it("debería convertir un bloque de Ecuador a UTC al guardar", () => {
@@ -320,13 +321,26 @@ describe("Formulario de disponibilidad - hora de Ecuador", () => {
     }
   });
 
-  it.each([
-    [0, "12am"],
-    [8, "8am"],
-    [12, "12pm"],
-    [14, "2pm"],
-    [22, "10pm"],
-  ])("debería rotular la hora %i como %s", (hour, label) => {
-    expect(formatHourLabel(hour)).toBe(label);
+  it("no debería reenviar una fila guardada fuera de los botones, y el servidor debería aceptar el resto", async () => {
+    vi.clearAllMocks();
+    vi.mocked(auth).mockResolvedValue({ user: { id: "user123" } } as any);
+    const visible = [
+      { dayOfWeek: 1, timeSlot: 13 }, // lunes 08:00
+      { dayOfWeek: 1, timeSlot: 3 }, // domingo 22:00
+    ];
+    const hidden = [
+      { dayOfWeek: 1, timeSlot: 14 }, // lunes 09:00
+      { dayOfWeek: 1, timeSlot: 4 }, // domingo 23:00
+      { dayOfWeek: 0, timeSlot: 11 }, // domingo 06:00
+    ];
+
+    const values = availabilityToFormValues([...hidden, ...visible]);
+    expect(values.mondayAvailability).toEqual(["8"]);
+    expect(values.sundayAvailability).toEqual(["22"]);
+
+    const sent = formValuesToAvailability(values);
+    expect(sent).toEqual(visible);
+    expect(await updateUserAvailability(sent)).toEqual({ success: "Horario actualizado" });
+    expect(db.tutorAvailability.deleteMany).toHaveBeenCalledWith({ where: { tutorId: "user123" } });
   });
 });
