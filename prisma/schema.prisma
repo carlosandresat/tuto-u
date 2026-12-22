@@ -57,9 +57,10 @@ model User {
   // Cuándo se cambió la contraseña por última vez. El callback `jwt` de
   // src/auth.ts invalida toda sesión iniciada antes de esta fecha.
   passwordChangedAt DateTime?                @map("password_changed_at")
-  // Cuándo aceptó los Términos y la Política de Privacidad al registrarse. Null
-  // en las cuentas creadas antes de que existiera la casilla.
+  // Última aceptación de los Términos y la Política de Privacidad: cuándo y qué
+  // versión (TERMS_VERSION en src/lib/legal.ts). Null si nunca aceptó.
   termsAcceptedAt DateTime?                  @map("terms_accepted_at")
+  termsVersion    String?                    @map("terms_version")
   description     String?
   whatsapp        String?
   accounts        Account[]
