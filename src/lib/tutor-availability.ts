@@ -108,17 +108,22 @@ export function listFreeSlots({
 /** `db` o el cliente de una transacción. */
 type SessionReader = Pick<Prisma.TransactionClient, "individualSession">;
 
-/** Sesiones aceptadas de cada tutor que pueden ocuparlo entre `from` y `to`. */
+/**
+ * Sesiones aceptadas de cada tutor que pueden ocuparlo entre `from` y `to`,
+ * sin contar `ignoredSessionId`.
+ */
 export async function getBusyIntervals(
   tutorIds: string[],
   from: Date,
   to: Date,
-  client: SessionReader = db
+  client: SessionReader = db,
+  ignoredSessionId?: number
 ): Promise<Map<string, BusyInterval[]>> {
   const rows = await client.individualSession.findMany({
     where: {
       tutorId: { in: tutorIds },
       status: "accepted",
+      ...(ignoredSessionId === undefined ? {} : { id: { not: ignoredSessionId } }),
       sessionDateTime: { gte: new Date(from.getTime() - BUSY_LOOKBACK_MS), lt: to },
     },
     select: { tutorId: true, sessionDateTime: true, duration: true },
@@ -136,16 +141,18 @@ export async function getBusyIntervals(
 /**
  * ¿El tutor ya tiene una sesión aceptada que choca con esta? Si el resultado
  * decide una escritura, hay que llamarla dentro de `withTutorScheduleLock` y
- * pasarle su `tx`.
+ * pasarle su `tx`. Al aceptar, `ignoredSessionId` es la propia solicitud: si
+ * otro envío ya la aceptó, no choca consigo misma.
  */
 export async function hasAcceptedConflict(
   tutorId: string,
   start: Date | string,
   durationMinutes: number,
-  client: SessionReader = db
+  client: SessionReader = db,
+  ignoredSessionId?: number
 ): Promise<boolean> {
   const startDate = new Date(start);
   const end = new Date(startDate.getTime() + durationMinutes * MS_PER_MINUTE);
-  const busy = await getBusyIntervals([tutorId], startDate, end, client);
+  const busy = await getBusyIntervals([tutorId], startDate, end, client, ignoredSessionId);
   return overlapsBusy(startDate, durationMinutes, busy.get(tutorId) ?? []);
 }
