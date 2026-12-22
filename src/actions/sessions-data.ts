@@ -189,7 +189,8 @@ const respondToSession = async (
       });
 
     // Un tutor no puede estar en dos tutorías a la vez. La solicitud misma no
-    // cuenta: todavía está en "requested". Comprobar y escribir van juntos bajo
+    // cuenta: si otro envío ya la aceptó, el `updateMany` no toca ninguna fila
+    // y la respuesta es que ya no está disponible. Comprobar y escribir van juntos bajo
     // el candado del tutor, para que dos aceptaciones simultáneas no se crucen.
     // Rechazar no ocupa la agenda, así que no lo necesita.
     const saved =
@@ -199,7 +200,8 @@ const respondToSession = async (
               currentUserId,
               existingSession.sessionDateTime,
               existingSession.duration,
-              tx
+              tx,
+              id
             ))
               ? null
               : saveResponse(tx)

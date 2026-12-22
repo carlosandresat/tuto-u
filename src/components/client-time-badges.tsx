@@ -1,10 +1,12 @@
 import { Badge } from "@/components/ui/badge";
-import { APP_TIME_ZONE_LABEL, utcSlotToAppSlot, type WeeklySlot } from "@/lib/app-time";
+import {
+  APP_TIME_ZONE_LABEL,
+  formatAppHour,
+  utcSlotToAppSlot,
+  type WeeklySlot,
+} from "@/lib/app-time";
 
 const DAY_NAMES = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
-
-/** 0 → "12 AM", 13 → "1 PM". */
-const formatHour = (hour: number) => `${hour % 12 || 12} ${hour < 12 ? "AM" : "PM"}`;
 
 /**
  * Horario semanal del tutor en hora de Ecuador. La disponibilidad llega en UTC
@@ -37,7 +39,7 @@ export function ClientAvailabilitySchedule({ availability }: { availability: Wee
           <h4 className="scroll-m-20 text-xl font-semibold tracking-tight">{data.day}</h4>
           <div className="flex flex-wrap gap-4">
             {data.hours.map((hour) => (
-              <Badge key={hour}>{formatHour(hour)}</Badge>
+              <Badge key={hour}>{formatAppHour(hour)}</Badge>
             ))}
           </div>
         </div>

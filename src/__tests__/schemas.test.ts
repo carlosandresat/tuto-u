@@ -10,6 +10,8 @@ import {
   TutorAvailabilityEntriesSchema,
   UserModalitySchema,
 } from "@/schemas/index";
+import { appSlotToUtcSlot } from "@/lib/app-time";
+import { AVAILABILITY_HOURS } from "@/lib/booking-rules";
 
 describe("Schemas de Validación", () => {
   describe("LoginSchema", () => {
@@ -316,6 +318,23 @@ describe("Schemas de Validación", () => {
     it("debería rechazar bloques repetidos", () => {
       const entry = { dayOfWeek: 1, timeSlot: 13 };
       expect(TutorAvailabilityEntriesSchema.safeParse([entry, entry]).success).toBe(false);
+    });
+
+    it("debería aceptar todas las horas que ofrece el formulario, cualquier día", () => {
+      const entries = [0, 1, 2, 3, 4, 5, 6].flatMap((dayOfWeek) =>
+        AVAILABILITY_HOURS.map((timeSlot) => appSlotToUtcSlot({ dayOfWeek, timeSlot }))
+      );
+      expect(entries).toHaveLength(56);
+      expect(TutorAvailabilityEntriesSchema.safeParse(entries).success).toBe(true);
+    });
+
+    it.each([
+      ["las 06:00 de Ecuador", { dayOfWeek: 1, timeSlot: 11 }],
+      ["las 09:00 de Ecuador", { dayOfWeek: 1, timeSlot: 14 }],
+      ["las 23:00 de Ecuador (UTC ya es el día siguiente)", { dayOfWeek: 1, timeSlot: 4 }],
+      ["la medianoche de Ecuador", { dayOfWeek: 1, timeSlot: 5 }],
+    ])("debería rechazar %s, que no tiene botón", (_caso, entry) => {
+      expect(TutorAvailabilityEntriesSchema.safeParse([entry]).success).toBe(false);
     });
 
     it("debería aceptar una lista vacía y una lista válida", () => {

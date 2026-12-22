@@ -6,6 +6,7 @@ import {
   FIRST_START_HOUR,
   LAST_START_HOUR,
   MIN_ADVANCE_MS,
+  isOfferedAvailabilitySlot,
   isOfferedStartTime,
   isWithinBookingHorizon,
 } from "@/lib/booking-rules";
@@ -240,13 +241,18 @@ export const RateSessionActionSchema = RateSessionSchema.extend({
   sessionId: SessionIdSchema,
 });
 
-/** Disponibilidad semanal tal como se guarda: bloques UTC sin repetir. */
+/**
+ * Disponibilidad semanal tal como se guarda: bloques UTC sin repetir, solo en
+ * las horas que ofrece el formulario.
+ */
 export const TutorAvailabilityEntriesSchema = z
   .array(
-    z.object({
-      dayOfWeek: z.number().int().min(0).max(6),
-      timeSlot: z.number().int().min(0).max(23),
-    })
+    z
+      .object({
+        dayOfWeek: z.number().int().min(0).max(6),
+        timeSlot: z.number().int().min(0).max(23),
+      })
+      .refine(isOfferedAvailabilitySlot, { message: "Hay horarios fuera de las horas permitidas" })
   )
   .max(7 * 24)
   .refine(

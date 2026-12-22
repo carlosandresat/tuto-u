@@ -231,6 +231,7 @@ describe("actions/new-password", () => {
   });
 
   it.each([
+    ["al leer el enlace", () => vi.mocked(db.passwordResetToken.findUnique)],
     ["al buscar el usuario", () => vi.mocked(db.user.findUnique)],
     ["al guardar", () => vi.mocked(db.$transaction)],
   ])("debería devolver un error, sin lanzar, si la base falla %s", async (_caso, getMock) => {
@@ -243,6 +244,16 @@ describe("actions/new-password", () => {
       error: "No se pudo cambiar la contraseña. Inténtalo de nuevo.",
     });
     expect(consoleError).toHaveBeenCalled();
+  });
+
+  it("debería dar el error de token inválido, sin registrar nada, si el enlace no existe", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(db.passwordResetToken.findUnique).mockResolvedValue(null);
+
+    const result = await newPassword({ password: "nueva12345" }, "abc");
+
+    expect(result).toEqual({ error: "¡Token inválido!" });
+    expect(consoleError).not.toHaveBeenCalled();
   });
 
   it.each([

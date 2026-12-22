@@ -33,6 +33,8 @@ import {
   buildSlotDays,
   formatDurationShort,
   formatTutorCount,
+  getTutorsForSlot,
+  resolveDuration,
   type CourseSlots,
 } from "@/lib/slot-groups";
 import { SlotSessionRequestSchema, type SlotSessionRequest } from "@/schemas";
@@ -111,9 +113,8 @@ export function IndividualSessionForm({
   );
   const selectedDay = days.find((d) => d.key === dayKey) ?? null;
   const selectedSlot = data?.slots.find((s) => s.start === slot) ?? null;
-  const freeTutors = selectedSlot
-    ? (data?.tutors ?? []).filter((t) => selectedSlot.tutorIds.includes(t.id))
-    : [];
+  // Cada tutor trae solo los precios de las duraciones que caben a esta hora.
+  const freeTutors = data && selectedSlot ? getTutorsForSlot(data.tutors, selectedSlot) : [];
   const selectedTutor = freeTutors.find((t) => t.id === tutorId) ?? null;
   const selectedPrice = selectedTutor?.pricing.find((p) => p.duration.toString() === duration);
 
@@ -131,18 +132,17 @@ export function IndividualSessionForm({
   };
   const pickSlot = (start: string) => {
     form.setValue("slot", start, { shouldValidate: true });
-    // Si el tutor elegido sigue libre a esta hora, se conserva.
-    const stillFree = data?.slots.find((s) => s.start === start)?.tutorIds.includes(tutorId);
-    if (!stillFree) {
-      form.setValue("tutor", "");
-      form.setValue("duration", "");
-    }
+    // Si el tutor elegido sigue libre a esta hora, se conserva; la duración, solo si cabe.
+    const newSlot = data?.slots.find((s) => s.start === start);
+    const tutor =
+      data && newSlot && getTutorsForSlot(data.tutors, newSlot).find((t) => t.id === tutorId);
+    if (!tutor) form.setValue("tutor", "");
+    form.setValue("duration", tutor ? resolveDuration(tutor.pricing, duration) : "");
   };
   const pickTutor = (id: string) => {
     form.setValue("tutor", id, { shouldValidate: true });
     const tutor = freeTutors.find((t) => t.id === id);
-    // Con una sola duración no hay nada que elegir.
-    form.setValue("duration", tutor?.pricing.length === 1 ? tutor.pricing[0].duration.toString() : "");
+    form.setValue("duration", tutor ? resolveDuration(tutor.pricing, duration) : "");
   };
 
   function onSubmit(values: SlotSessionRequest) {
@@ -232,7 +232,7 @@ export function IndividualSessionForm({
                     slots={selectedDay.slots}
                     selected={slot}
                     onSelect={pickSlot}
-                    caption={(s) => formatTutorCount(s.tutorIds.length)}
+                    caption={(s) => formatTutorCount(s.tutors.length)}
                   />
                 )}
                 <FormField control={form.control} name="slot" render={() => <FormMessage />} />

@@ -56,8 +56,6 @@ export default async function MyProfile() {
 
   const achievements = await getUserAchievements(session?.user?.id || "");
 
-  const timeOptions = ["8", "10", "12", "14", "16", "18", "20", "22"];
-
   const courses = [
     { id: 17, course: "Nivelación: Fundamentos de Matemáticas" },
     { id: 18, course: "Nivelación: Física" },
@@ -176,7 +174,6 @@ export default async function MyProfile() {
             </CardHeader>
             <CardContent>
               <ProfileAvailabilityForm
-                timeOptions={timeOptions}
                 initialAvailability={userAvailability}
               ></ProfileAvailabilityForm>
             </CardContent>

@@ -5,10 +5,9 @@ import { resolveSessionPrice, getActiveMentorIds } from "@/lib/mentors";
 import { newSessionTutorNotificationEmail } from "@/lib/mail";
 import { redirect } from "next/navigation";
 import {
-  isSlotDeclared,
+  getDeclaredMinutes,
   listFreeSlots,
   overlapsBusy,
-  slotCandidates,
 } from "@/lib/tutor-availability";
 import { getTutorRatingSummaries } from "@/data/ratings";
 import { appDateTimeToUtc, appSlotToUtcSlot, getAppDayOfWeek, getAppHour } from "@/lib/app-time";
@@ -21,7 +20,7 @@ vi.mock("@/lib/db", () => ({
     user: { findUnique: vi.fn() },
     course: { findUnique: vi.fn() },
     tutorCourse: { findFirst: vi.fn(), findMany: vi.fn() },
-    tutorAvailability: { findFirst: vi.fn() },
+    tutorAvailability: { findMany: vi.fn() },
     individualSession: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn() },
     $transaction: vi.fn(),
   },
@@ -55,6 +54,18 @@ const request = (overrides: Partial<Parameters<typeof requestIndividualSession>[
     ...overrides,
   });
 
+/** Bloque de 2 h declarado en hora de Ecuador (0 = domingo), como se guarda: en UTC. */
+const block = (dayOfWeek: number, timeSlot: number) => appSlotToUtcSlot({ dayOfWeek, timeSlot });
+
+/** Las 168 horas de la semana declaradas. */
+const EVERY_HOUR = Array.from({ length: 7 * 24 }, (_, i) => ({
+  dayOfWeek: Math.floor(i / 24),
+  timeSlot: i % 24,
+}));
+
+const declare = (...availability: { dayOfWeek: number; timeSlot: number }[]) =>
+  vi.mocked(db.tutorAvailability.findMany).mockResolvedValue(availability as any);
+
 /** Fila de `tutorCourse.findFirst` para un tutor con la modalidad dada. */
 const tutorCourseWith = (sessionModality: SessionModality) =>
   ({ id: 1, tutor: { sessionModality } }) as any;
@@ -64,43 +75,47 @@ describe("disponibilidad del tutor", () => {
     vi.resetAllMocks();
   });
 
-  it("debería aceptar el bloque de la hora y el de la hora anterior", () => {
-    expect(slotCandidates({ dayOfWeek: 1, timeSlot: 15 })).toEqual([
-      { dayOfWeek: 1, timeSlot: 15 },
-      { dayOfWeek: 1, timeSlot: 14 },
-    ]);
-  });
+  it("debería consultar solo los bloques de ese tutor", async () => {
+    declare(block(1, 10));
 
-  it("debería pasar al día anterior a medianoche UTC (domingo 00:00 → sábado 23:00)", () => {
-    expect(slotCandidates({ dayOfWeek: 0, timeSlot: 0 })).toEqual([
-      { dayOfWeek: 0, timeSlot: 0 },
-      { dayOfWeek: 6, timeSlot: 23 },
-    ]);
-  });
+    await getDeclaredMinutes("tutor1", SESSION_AT);
 
-  it("debería consultar los bloques UTC del instante de la sesión", async () => {
-    vi.mocked(db.tutorAvailability.findFirst).mockResolvedValue({ id: 1 } as any);
-
-    // Domingo 19:00 en Ecuador = lunes 00:00 UTC.
-    const declared = await isSlotDeclared("tutor1", "2026-11-16T00:00:00.000Z");
-
-    expect(declared).toBe(true);
-    expect(db.tutorAvailability.findFirst).toHaveBeenCalledWith({
-      where: {
-        tutorId: "tutor1",
-        OR: [
-          { dayOfWeek: 1, timeSlot: 0 },
-          { dayOfWeek: 0, timeSlot: 23 },
-        ],
-      },
-      select: { id: true },
+    expect(db.tutorAvailability.findMany).toHaveBeenCalledWith({
+      where: { tutorId: "tutor1" },
+      select: { dayOfWeek: true, timeSlot: true },
     });
   });
 
-  it("debería devolver false si no hay bloque declarado", async () => {
-    vi.mocked(db.tutorAvailability.findFirst).mockResolvedValue(null);
+  it.each([
+    ["al inicio del bloque", [block(1, 10)], "2026-11-16T15:00:00.000Z", 120],
+    ["en la segunda hora del bloque", [block(1, 10)], "2026-11-16T16:00:00.000Z", 60],
+    ["a mitad de una hora", [block(1, 10)], "2026-11-16T16:30:00.000Z", 30],
+    ["justo al terminar el bloque", [block(1, 10)], "2026-11-16T17:00:00.000Z", 0],
+    ["antes del bloque", [block(1, 10)], "2026-11-16T14:00:00.000Z", 0],
+    ["en bloques seguidos", [block(1, 12), block(1, 10)], "2026-11-16T16:00:00.000Z", 180],
+    ["en bloques con un hueco", [block(1, 10), block(1, 14)], "2026-11-16T16:00:00.000Z", 60],
+    ["en el mismo bloque de otro día", [block(2, 10)], "2026-11-16T15:00:00.000Z", 0],
+    // Fila lunes 23 UTC: cubre hasta el martes 01:00 UTC.
+    ["al cruzar la medianoche UTC", [{ dayOfWeek: 1, timeSlot: 23 }], "2026-11-17T00:00:00.000Z", 60],
+    // Fila sábado 23 UTC más domingo 01 UTC: seguidas hasta el domingo 03:00 UTC.
+    [
+      "al cruzar de sábado a domingo UTC",
+      [{ dayOfWeek: 6, timeSlot: 23 }, { dayOfWeek: 0, timeSlot: 1 }],
+      "2026-11-14T23:00:00.000Z",
+      240,
+    ],
+    ["en el último bloque del día (22:00)", [block(1, 22)], "2026-11-17T04:00:00.000Z", 60],
+    ["sin bloques", [], SESSION_AT, 0],
+  ])("debería contar los minutos declarados %s", async (_caso, availability, start, minutes) => {
+    declare(...availability);
 
-    expect(await isSlotDeclared("tutor1", SESSION_AT)).toBe(false);
+    expect(await getDeclaredMinutes("tutor1", start)).toBe(minutes);
+  });
+
+  it("debería terminar aunque toda la semana esté declarada", async () => {
+    declare(...EVERY_HOUR);
+
+    expect(await getDeclaredMinutes("tutor1", SESSION_AT)).toBe(Infinity);
   });
 });
 
@@ -109,11 +124,11 @@ describe("hora de Ecuador de punta a punta", () => {
   // el día elegido llega como medianoche LOCAL del navegador.
   const calendarDay = (dayOfWeek: number) => new Date(2026, 10, 15 + dayOfWeek);
 
-  it("debería aceptar en el servidor las dos horas de cada bloque declarado en Ecuador", () => {
+  it("debería aceptar en el servidor las dos horas de cada bloque declarado en Ecuador", async () => {
     for (let dayOfWeek = 0; dayOfWeek < 7; dayOfWeek++) {
       for (let hour = 0; hour < 24; hour++) {
         // El tutor declara el bloque en hora de Ecuador; se guarda en UTC.
-        const stored = appSlotToUtcSlot({ dayOfWeek, timeSlot: hour });
+        declare(block(dayOfWeek, hour));
 
         // El estudiante elige el mismo día y la misma hora (o la siguiente) en Ecuador.
         for (const offset of [0, 1]) {
@@ -122,9 +137,7 @@ describe("hora de Ecuador de punta a punta", () => {
 
           expect(getAppDayOfWeek(at)).toBe((dayOfWeek + Math.floor((hour + offset) / 24)) % 7);
           expect(getAppHour(at)).toBe((hour + offset) % 24);
-          expect(
-            slotCandidates({ dayOfWeek: at.getUTCDay(), timeSlot: at.getUTCHours() })
-          ).toContainEqual(stored);
+          expect(await getDeclaredMinutes("tutor1", at)).toBe(offset === 0 ? 120 : 60);
         }
       }
     }
@@ -145,7 +158,7 @@ describe("Server Actions - requestIndividualSession", () => {
     vi.setSystemTime(NOW);
     vi.mocked(auth).mockResolvedValue({ user: { id: "student1" } } as any);
     vi.mocked(db.tutorCourse.findFirst).mockResolvedValue(tutorCourseWith("BOTH"));
-    vi.mocked(db.tutorAvailability.findFirst).mockResolvedValue({ id: 1 } as any);
+    declare(...EVERY_HOUR);
     vi.mocked(db.individualSession.findFirst).mockResolvedValue(null);
     vi.mocked(db.individualSession.findMany).mockResolvedValue([]);
     vi.mocked(db.individualSession.create).mockResolvedValue({ id: 42 } as any);
@@ -193,7 +206,7 @@ describe("Server Actions - requestIndividualSession", () => {
   });
 
   it("debería rechazar un horario que el tutor no declaró", async () => {
-    vi.mocked(db.tutorAvailability.findFirst).mockResolvedValue(null);
+    declare(block(1, 12));
 
     const result = await request();
 
@@ -201,6 +214,74 @@ describe("Server Actions - requestIndividualSession", () => {
       error_message: "El tutor no tiene disponibilidad en el horario elegido",
     });
     expect(db.individualSession.create).not.toHaveBeenCalled();
+  });
+
+  describe("la sesión entera dentro de lo declarado", () => {
+    const TOO_LONG = {
+      error_message:
+        "La tutoría terminaría fuera del horario disponible del tutor. Elige una duración más corta u otra hora de inicio",
+    };
+    // Lunes 11:00 en Ecuador: la segunda hora del bloque de 10:00 a 12:00.
+    const AT_11 = "2026-11-16T16:00:00.000Z";
+
+    it.each([
+      ["60 min desde la segunda hora", [block(1, 10)], AT_11, 60],
+      ["120 min desde el inicio del bloque", [block(1, 10)], SESSION_AT, 120],
+      ["120 min sobre dos bloques seguidos", [block(1, 10), block(1, 12)], AT_11, 120],
+      ["60 min desde las 23:00", [block(1, 22)], "2026-11-17T04:00:00.000Z", 60],
+      // Sábado 18:00 en Ecuador = 23:00 UTC; termina el domingo 01:00 UTC.
+      ["120 min al cruzar de sábado a domingo UTC", [block(6, 18)], "2026-11-14T23:00:00.000Z", 120],
+    ])("debería aceptar %s", async (_caso, availability, sessionDateTime, duration) => {
+      declare(...availability);
+
+      expect(await request({ sessionDateTime, duration })).toBeUndefined();
+      expect(db.individualSession.create).toHaveBeenCalled();
+    });
+
+    it.each([
+      ["90 min desde la segunda hora", [block(1, 10)], AT_11, 90],
+      ["120 min desde la segunda hora", [block(1, 10)], AT_11, 120],
+      ["180 min con un hueco entre bloques", [block(1, 10), block(1, 14)], SESSION_AT, 180],
+      ["120 min desde las 23:00", [block(1, 22)], "2026-11-17T04:00:00.000Z", 120],
+      ["una duración enorme", [block(1, 10)], SESSION_AT, Number.MAX_SAFE_INTEGER],
+    ])("debería rechazar %s", async (_caso, availability, sessionDateTime, duration) => {
+      declare(...availability);
+
+      expect(await request({ sessionDateTime, duration })).toEqual(TOO_LONG);
+      expect(db.individualSession.create).not.toHaveBeenCalled();
+    });
+
+    it("debería aceptar exactamente lo que se ofrece, para cada hora y duración", async () => {
+      const availability = [
+        block(1, 10), block(1, 12), block(1, 22), // lunes: dos seguidos y el último del día
+        block(3, 8), block(3, 14), // miércoles: con hueco
+        block(6, 18), block(6, 20), // sábado: cruza al domingo UTC
+      ];
+      const durations = [45, 60, 90, 120, 150];
+      // Miércoles 15:00–16:00 en Ecuador, ya aceptada.
+      const accepted = { start: new Date("2026-11-11T20:00:00.000Z"), duration: 60 };
+      declare(...availability);
+      vi.mocked(db.individualSession.findMany).mockResolvedValue([
+        { tutorId: "tutor1", sessionDateTime: accepted.start, duration: accepted.duration },
+      ] as any);
+
+      const offered = listFreeSlots({ availability, durations, busy: [accepted], now: NOW }).flatMap(
+        (slot) => slot.durations.map((duration) => `${slot.start.toISOString()} ${duration}`)
+      );
+      const taken: string[] = [];
+      for (let hour = 0; hour <= 15 * 24; hour++) {
+        const sessionDateTime = new Date(NOW.getTime() + hour * 3_600_000).toISOString();
+        for (const duration of durations) {
+          if ((await request({ sessionDateTime, duration })) === undefined) {
+            taken.push(`${sessionDateTime} ${duration}`);
+          }
+        }
+      }
+
+      expect(offered).toContain("2026-11-16T16:00:00.000Z 150");
+      expect(offered).not.toContain("2026-11-11T19:00:00.000Z 90");
+      expect(taken).toEqual(offered);
+    });
   });
 
   it("debería rechazar una solicitud duplicada pendiente o aceptada", async () => {
@@ -323,7 +404,7 @@ describe("Server Actions - requestIndividualSession", () => {
     const result = await request({ online: true });
 
     expect(result).toEqual({ error_message: "Este tutor solo ofrece tutorías presenciales" });
-    expect(db.tutorAvailability.findFirst).not.toHaveBeenCalled();
+    expect(db.tutorAvailability.findMany).not.toHaveBeenCalled();
     expect(db.individualSession.create).not.toHaveBeenCalled();
     expect(redirect).not.toHaveBeenCalled();
   });
@@ -461,21 +542,20 @@ describe("Server Actions - requestIndividualSession", () => {
       ["con milisegundos", "2026-11-16T15:00:00.001Z", START_ERROR],
     ])("debería rechazar una sesión %s", async (_caso, sessionDateTime, message) => {
       expect(await request({ sessionDateTime })).toEqual({ error_message: message });
-      expect(db.tutorAvailability.findFirst).not.toHaveBeenCalled();
+      expect(db.tutorAvailability.findMany).not.toHaveBeenCalled();
       expect(db.individualSession.create).not.toHaveBeenCalled();
     });
 
     it("debería aceptar todo lo que ofrece la pantalla y nada más, hora por hora", () => {
-      const everyHour = Array.from({ length: 7 * 24 }, (_, i) => ({
-        dayOfWeek: Math.floor(i / 24),
-        timeSlot: i % 24,
-      }));
       // Con la hora en punto el último horario cae justo en el límite de 14 días.
       for (const now of [NOW, new Date("2026-11-09T15:20:30.500Z")]) {
         vi.setSystemTime(now);
-        const offered = listFreeSlots({ availability: everyHour, busy: [], now }).map((s) =>
-          s.toISOString()
-        );
+        const offered = listFreeSlots({
+          availability: EVERY_HOUR,
+          durations: [60],
+          busy: [],
+          now,
+        }).map((s) => s.start.toISOString());
 
         const accepted: string[] = [];
         for (let hour = 0; hour <= 16 * 24; hour++) {
@@ -503,11 +583,12 @@ describe("horarios libres", () => {
   const now = new Date("2026-11-09T15:00:00.000Z");
   // Bloque declarado: lunes 19:00–21:00 en Ecuador = martes 00:00 UTC.
   const availability = [{ dayOfWeek: 2, timeSlot: 0 }];
+  const durations = [60];
 
   it("debería ofrecer las dos horas de cada bloque declarado", () => {
-    const slots = listFreeSlots({ availability, busy: [], now, horizonDays: 7 });
+    const slots = listFreeSlots({ availability, durations, busy: [], now, horizonDays: 7 });
 
-    expect(slots.map((s) => s.toISOString())).toEqual([
+    expect(slots.map((s) => s.start.toISOString())).toEqual([
       "2026-11-10T00:00:00.000Z",
       "2026-11-10T01:00:00.000Z",
     ]);
@@ -517,24 +598,66 @@ describe("horarios libres", () => {
     // A las 12:00 en Ecuador, las 19:00 quedan a 7 h: solo sirven las 20:00.
     const noon = new Date("2026-11-09T17:00:00.000Z");
 
-    const slots = listFreeSlots({ availability, busy: [], now: noon, horizonDays: 7 });
+    const slots = listFreeSlots({ availability, durations, busy: [], now: noon, horizonDays: 7 });
 
-    expect(slots.map((s) => s.toISOString())).toEqual(["2026-11-10T01:00:00.000Z"]);
+    expect(slots.map((s) => s.start.toISOString())).toEqual(["2026-11-10T01:00:00.000Z"]);
   });
 
   it("debería quitar las horas ocupadas por una sesión aceptada", () => {
     const busy = [{ start: new Date("2026-11-10T00:00:00.000Z"), duration: 60 }];
 
-    const slots = listFreeSlots({ availability, busy, now, horizonDays: 7 });
+    const slots = listFreeSlots({ availability, durations, busy, now, horizonDays: 7 });
 
-    expect(slots.map((s) => s.toISOString())).toEqual(["2026-11-10T01:00:00.000Z"]);
+    expect(slots.map((s) => s.start.toISOString())).toEqual(["2026-11-10T01:00:00.000Z"]);
   });
 
   it("no debería ofrecer horas fuera de 08:00–23:00 en Ecuador", () => {
     // Bloque de 05:00–07:00 en Ecuador = 10:00 UTC.
     const early = [{ dayOfWeek: 2, timeSlot: 10 }];
 
-    expect(listFreeSlots({ availability: early, busy: [], now, horizonDays: 7 })).toEqual([]);
+    expect(listFreeSlots({ availability: early, durations, busy: [], now, horizonDays: 7 })).toEqual([]);
+  });
+
+  describe("duraciones que caben", () => {
+    const offered = (
+      options: Partial<Parameters<typeof listFreeSlots>[0]> & { durations: number[] }
+    ) =>
+      listFreeSlots({ availability, busy: [], now, horizonDays: 7, ...options }).map((s) => [
+        s.start.toISOString(),
+        s.durations,
+      ]);
+
+    it("debería ofrecer en la segunda hora solo lo que termina dentro del bloque", () => {
+      expect(offered({ durations: [45, 60, 90, 120] })).toEqual([
+        ["2026-11-10T00:00:00.000Z", [45, 60, 90, 120]],
+        ["2026-11-10T01:00:00.000Z", [45, 60]],
+      ]);
+    });
+
+    it("debería ocultar la hora en la que no cabe ninguna duración", () => {
+      expect(offered({ durations: [90, 120] })).toEqual([["2026-11-10T00:00:00.000Z", [90, 120]]]);
+      expect(offered({ durations: [180] })).toEqual([]);
+      expect(offered({ durations: [] })).toEqual([]);
+    });
+
+    it("debería limitar la duración con la próxima sesión aceptada", () => {
+      const joined = [...availability, { dayOfWeek: 2, timeSlot: 2 }];
+      const busy = [{ start: new Date("2026-11-10T02:00:00.000Z"), duration: 60 }];
+
+      expect(offered({ availability: joined, busy, durations: [60, 120, 180] })).toEqual([
+        ["2026-11-10T00:00:00.000Z", [60, 120]],
+        ["2026-11-10T01:00:00.000Z", [60]],
+        ["2026-11-10T03:00:00.000Z", [60]],
+      ]);
+    });
+
+    it("debería ofrecer solo 1 h a las 23:00 del último bloque del día", () => {
+      // Lunes 22:00–24:00 en Ecuador.
+      expect(offered({ availability: [block(1, 22)], durations: [60, 120] })).toEqual([
+        ["2026-11-10T03:00:00.000Z", [60, 120]],
+        ["2026-11-10T04:00:00.000Z", [60]],
+      ]);
+    });
   });
 
   it("debería detectar solapes sin contar los bordes", () => {
@@ -621,10 +744,33 @@ describe("Server Actions - getCourseSlots", () => {
       },
     ]);
     expect(result.slots).toEqual([
-      { start: "2026-11-10T00:00:00.000Z", tutorIds: ["tutor1"] },
-      { start: "2026-11-10T01:00:00.000Z", tutorIds: ["tutor1"] },
-      { start: "2026-11-17T00:00:00.000Z", tutorIds: ["tutor1"] },
-      { start: "2026-11-17T01:00:00.000Z", tutorIds: ["tutor1"] },
+      { start: "2026-11-10T00:00:00.000Z", tutors: [{ id: "tutor1", durations: [60] }] },
+      { start: "2026-11-10T01:00:00.000Z", tutors: [{ id: "tutor1", durations: [60] }] },
+      { start: "2026-11-17T00:00:00.000Z", tutors: [{ id: "tutor1", durations: [60] }] },
+      { start: "2026-11-17T01:00:00.000Z", tutors: [{ id: "tutor1", durations: [60] }] },
+    ]);
+  });
+
+  it("debería incluir en cada hora solo a los tutores con una duración que cabe", async () => {
+    const price = { toNumber: () => 5 };
+    vi.mocked(db.tutorCourse.findMany).mockResolvedValue([
+      tutorRow({ tutor_pricing: [{ duration: 60, price }, { duration: 120, price }] }),
+      tutorRow({ id: "tutor2", tutor_pricing: [{ duration: 120, price }] }),
+      tutorRow({ id: "tutor3", tutor_pricing: [{ duration: 150, price }] }),
+    ] as any);
+
+    const result = await getCourseSlots(7);
+
+    expect(result.tutors.map((t) => t.id)).toEqual(["tutor1", "tutor2"]);
+    expect(result.slots.slice(0, 2)).toEqual([
+      {
+        start: "2026-11-10T00:00:00.000Z",
+        tutors: [
+          { id: "tutor1", durations: [60, 120] },
+          { id: "tutor2", durations: [120] },
+        ],
+      },
+      { start: "2026-11-10T01:00:00.000Z", tutors: [{ id: "tutor1", durations: [60] }] },
     ]);
   });
 

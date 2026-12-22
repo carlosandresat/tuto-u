@@ -121,6 +121,33 @@ describe("reservas simultáneas", () => {
       })
     );
   });
+
+  it.each(ROUNDS)("debería aceptar una sola vez la misma solicitud enviada dos veces (ronda %i)", async () => {
+    const { id } = await db.individualSession.create({
+      data: {
+        studentId: student.id,
+        tutorId: tutor.id,
+        courseId: FICTIONAL_COURSES.regular.id,
+        sessionDateTime: bookableStart(),
+        duration: 60,
+        price: 5,
+        online: false,
+        topic: "Tema de prueba",
+        status: "requested",
+      },
+      select: { id: true },
+    });
+    signInAs(tutor);
+    const accept = () => acceptSession(id, { place: "Biblioteca" });
+
+    const results = await runTogether(tutor.id, [accept, accept]);
+
+    expect(await db.individualSession.count({ where: { status: "accepted" } })).toBe(1);
+    expect(results.filter((result) => "success" in result)).toHaveLength(1);
+    expect(results.filter((result) => "error" in result)).toEqual([
+      { error: "La sesión ya no está disponible para esta acción." },
+    ]);
+  });
 });
 
 describe("candado de la agenda del tutor", () => {

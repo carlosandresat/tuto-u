@@ -36,7 +36,12 @@ import { TutorAvatar, TutorRating } from "@/components/session-request/tutor-sum
 import { addNarcissismAchievement, requestIndividualSession } from "@/actions/session-request";
 import { APP_TIME_ZONE_LABEL, formatAppClock, formatAppWeekdayDate } from "@/lib/app-time";
 import { BOOKING_HORIZON_DAYS } from "@/lib/booking-rules";
-import { buildSlotDays, formatDurationShort } from "@/lib/slot-groups";
+import {
+  buildSlotDays,
+  formatDurationShort,
+  pricingThatFits,
+  resolveDuration,
+} from "@/lib/slot-groups";
 import type { SessionModality } from "@/lib/session-modality";
 import { SlotSessionRequestSchema, type SlotSessionRequest } from "@/schemas";
 
@@ -55,8 +60,8 @@ interface ProfileRequestFormProps {
   sessionModality: SessionModality;
   courses: { id: number; course: string; isLeveling: boolean }[];
   pricing: { duration: number; price: number }[];
-  /** Horas de inicio libres (ISO UTC), calculadas por el servidor. */
-  freeSlots: string[];
+  /** Horas de inicio libres (ISO UTC) y duraciones que caben, calculadas por el servidor. */
+  freeSlots: { start: string; durations: number[] }[];
 }
 
 /**
@@ -89,7 +94,8 @@ export function ProfileRequestForm({
       course: courses.length === 1 ? courses[0].id.toString() : "",
       slot: "",
       tutor: tutorId,
-      duration: pricing.length === 1 ? pricing[0].duration.toString() : "",
+      // Se resuelve al elegir la hora: depende de lo que quepa (openSlot).
+      duration: "",
       topic: "",
       place: "",
       isOnline: false,
@@ -103,16 +109,14 @@ export function ProfileRequestForm({
   // Solo para mostrar: el servidor vuelve a decidir el precio (resolveSessionPrice).
   const selectedCourse = courses.find((c) => c.id.toString() === courseValue);
   const isFree = isMentor && !!selectedCourse?.isLeveling;
-  const displayPricing = pricing.map((p) => ({ ...p, price: isFree ? 0 : p.price }));
+  const pricingAt = (start: string) =>
+    pricingThatFits(pricing, freeSlots.find((s) => s.start === start)?.durations ?? []);
+  const displayPricing = pricingAt(slot).map((p) => ({ ...p, price: isFree ? 0 : p.price }));
   const selectedPrice = displayPricing.find((p) => p.duration.toString() === duration);
 
   const daysWithSlots = useMemo(
     () =>
-      buildSlotDays(
-        freeSlots.map((start) => ({ start })),
-        now,
-        BOOKING_HORIZON_DAYS
-      ).filter((day) => day.slots.length > 0),
+      buildSlotDays(freeSlots, now, BOOKING_HORIZON_DAYS).filter((day) => day.slots.length > 0),
     [freeSlots, now]
   );
   // Sin materias o sin precios no hay solicitud posible: el servidor la rechazaría.
@@ -121,6 +125,7 @@ export function ProfileRequestForm({
 
   const openSlot = (start: string) => {
     form.setValue("slot", start);
+    form.setValue("duration", resolveDuration(pricingAt(start), duration));
     setSheetOpen(true);
   };
 

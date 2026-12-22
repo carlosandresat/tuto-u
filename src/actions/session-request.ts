@@ -9,23 +9,20 @@ import { ACHIEVEMENT_IDS } from "@/lib/achievements";
 import { IndividualSessionActionSchema } from "@/schemas";
 import { getActiveMentorIds, resolveSessionPrice } from "@/lib/mentors";
 import {
-  getBusyIntervals,
+  getBusyIntervalsForBooking,
+  getDeclaredMinutes,
   hasAcceptedConflict,
-  isSlotDeclared,
   listFreeSlots,
 } from "@/lib/tutor-availability";
 import { withTutorScheduleLock } from "@/lib/tutor-schedule-lock";
 import { getTutorRatingSummaries } from "@/data/ratings";
-import { BOOKING_HORIZON_DAYS } from "@/lib/booking-rules";
-import type { CourseSlots, TutorOption } from "@/lib/slot-groups";
+import type { CourseSlots, FreeSlot, TutorOption } from "@/lib/slot-groups";
 import { allowsSessionMode, modalityMismatchMessage } from "@/lib/session-modality";
-
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 /**
  * Horarios libres de los próximos BOOKING_HORIZON_DAYS días para un curso, con
  * los tutores que lo dan. Solo aparecen los tutores con precios configurados y
- * al menos un horario libre; nadie se ve a sí mismo como tutor.
+ * al menos un horario libre donde quepa una de sus duraciones; nadie se ve a sí mismo como tutor.
  */
 export const getCourseSlots = async (courseId: number): Promise<CourseSlots> => {
   const session = await auth();
@@ -41,7 +38,6 @@ export const getCourseSlots = async (courseId: number): Promise<CourseSlots> => 
 
   try {
     const now = new Date();
-    const horizonEnd = new Date(now.getTime() + BOOKING_HORIZON_DAYS * MS_PER_DAY);
 
     const rows = await db.tutorCourse.findMany({
       where: {
@@ -76,23 +72,24 @@ export const getCourseSlots = async (courseId: number): Promise<CourseSlots> => 
       db.course.findUnique({ where: { id: courseId }, select: { isLeveling: true } }),
       getActiveMentorIds(tutorIds),
       getTutorRatingSummaries(tutorIds),
-      getBusyIntervals(tutorIds, now, horizonEnd),
+      getBusyIntervalsForBooking(tutorIds, now),
     ]);
 
-    const tutorsBySlot = new Map<string, string[]>();
+    const tutorsBySlot = new Map<string, FreeSlot["tutors"]>();
     const tutors: TutorOption[] = [];
 
     for (const { tutor } of rows) {
       const free = listFreeSlots({
         availability: tutor.availabilities,
+        durations: tutor.tutor_pricing.map((config) => config.duration),
         busy: busy.get(tutor.id) ?? [],
         now,
       });
       if (free.length === 0) continue;
 
-      for (const start of free) {
+      for (const { start, durations } of free) {
         const key = start.toISOString();
-        tutorsBySlot.set(key, [...(tutorsBySlot.get(key) ?? []), tutor.id]);
+        tutorsBySlot.set(key, [...(tutorsBySlot.get(key) ?? []), { id: tutor.id, durations }]);
       }
 
       const isMentor = mentorIds.has(tutor.id);
@@ -119,7 +116,7 @@ export const getCourseSlots = async (courseId: number): Promise<CourseSlots> => 
 
     const slots = Array.from(tutorsBySlot.entries())
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([start, ids]) => ({ start, tutorIds: ids }));
+      .map(([start, freeTutors]) => ({ start, tutors: freeTutors }));
 
     return { tutors, slots };
   } catch (error) {
@@ -164,7 +161,7 @@ export const requestIndividualSession = async (data: {
   let createdId: number;
   try {
     // Nada de lo que elige el navegador se da por bueno: el tutor debe dar el
-    // curso, aceptar la modalidad pedida y tener declarado ese horario.
+    // curso, aceptar la modalidad pedida y tener declarado todo ese horario.
     const teachesCourse = await db.tutorCourse.findFirst({
       where: { tutorId, courseId },
       select: { id: true, tutor: { select: { sessionModality: true } } },
@@ -179,8 +176,15 @@ export const requestIndividualSession = async (data: {
       return { error_message: modalityMismatchMessage(sessionModality) };
     }
 
-    if (!(await isSlotDeclared(tutorId, sessionDateTime))) {
+    const declaredMinutes = await getDeclaredMinutes(tutorId, sessionDateTime);
+    if (declaredMinutes === 0) {
       return { error_message: "El tutor no tiene disponibilidad en el horario elegido" };
+    }
+    if (duration > declaredMinutes) {
+      return {
+        error_message:
+          "La tutoría terminaría fuera del horario disponible del tutor. Elige una duración más corta u otra hora de inicio",
+      };
     }
 
     // El precio lo decide el servidor (regla de mentores incluida); el `price`

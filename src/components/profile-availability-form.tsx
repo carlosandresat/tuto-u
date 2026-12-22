@@ -16,9 +16,11 @@ import { updateUserAvailability } from "@/actions/user-configuration";
 import {
   APP_TIME_ZONE_LABEL,
   appSlotToUtcSlot,
+  formatAppHour,
   utcSlotToAppSlot,
   type WeeklySlot,
 } from "@/lib/app-time";
+import { AVAILABILITY_HOURS, isOfferedAvailabilitySlot } from "@/lib/booking-rules";
 
 type AvailabilityFormValues = z.infer<typeof UserAvailabilitySchema>;
 
@@ -43,10 +45,14 @@ const emptyValues = (): AvailabilityFormValues => ({
   sundayAvailability: [],
 });
 
-/** Bloques UTC guardados → horas de Ecuador por día, para el formulario. */
+/**
+ * Bloques UTC guardados → horas de Ecuador por día, para el formulario. Omite
+ * los que no tienen botón: no se verían ni se podrían quitar, y el servidor
+ * los rechaza. Así, el siguiente guardado los borra.
+ */
 export function availabilityToFormValues(slots: WeeklySlot[]): AvailabilityFormValues {
   const values = emptyValues();
-  for (const slot of slots) {
+  for (const slot of slots.filter(isOfferedAvailabilitySlot)) {
     const { dayOfWeek, timeSlot } = utcSlotToAppSlot(slot);
     const day = DAYS.find((d) => d.dayOfWeek === dayOfWeek);
     if (day) values[day.key].push(timeSlot.toString());
@@ -61,18 +67,9 @@ export function formValuesToAvailability(values: AvailabilityFormValues): Weekly
   );
 }
 
-/** "8am", "12pm", "10pm"… */
-export function formatHourLabel(hour: number): string {
-  const suffix = hour < 12 ? "am" : "pm";
-  const twelveHour = hour % 12 === 0 ? 12 : hour % 12;
-  return `${twelveHour}${suffix}`;
-}
-
 export function ProfileAvailabilityForm({
-  timeOptions,
   initialAvailability,
 }: {
-  timeOptions: string[];
   initialAvailability: WeeklySlot[];
 }) {
   const [isPending, startTransition] = useTransition();
@@ -121,11 +118,11 @@ export function ProfileAvailabilityForm({
                       onValueChange={field.onChange}
                       className="grid-cols-3 md:grid-cols-3"
                     >
-                      {timeOptions.map((hour) => {
-                        const label = formatHourLabel(Number(hour));
+                      {AVAILABILITY_HOURS.map((hour) => {
+                        const label = formatAppHour(hour);
                         return (
                           <ToggleGroupItem
-                            value={hour}
+                            value={hour.toString()}
                             key={hour}
                             aria-label={`${day.label} ${label}`}
                           >
