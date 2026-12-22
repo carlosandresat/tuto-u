@@ -21,4 +21,4 @@ export const TERMS_VERSION = "2026-12-21";
 
 // Al cambiar el contenido de un documento, actualiza su fecha.
 export const TERMS_LAST_UPDATED = "21 de diciembre de 2026";
-export const PRIVACY_LAST_UPDATED = "21 de diciembre de 2026";
+export const PRIVACY_LAST_UPDATED = "22 de diciembre de 2026";
