@@ -1,10 +1,16 @@
-import type { NextAuthConfig } from "next-auth"
+import { CredentialsSignin, type NextAuthConfig } from "next-auth"
 import type { JWT } from "next-auth/jwt"
 import Credentials from "next-auth/providers/credentials"
 import { LoginSchema } from "@/schemas"
 import bcrypt from "bcryptjs"
 import { db } from "@/lib/db"
 import { TERMS_VERSION } from "@/lib/legal"
+import {
+    LOGIN_BLOCKED_CODE,
+    getClientIp,
+    releaseLoginAttempt,
+    reserveLoginAttempt,
+} from "@/lib/login-throttle"
 
 declare module "next-auth" {
     interface Session {
@@ -107,11 +113,20 @@ export default {
     },
     providers: [
         Credentials({
-            async authorize(credentials) {
+            async authorize(credentials, request) {
                 const validatedFields = LoginSchema.safeParse(credentials);
 
                 if (validatedFields.success) {
                     const { email, password } = validatedFields.data;
+
+                    // login() ya contó su propio intento. Este cubre los POST
+                    // directos a /api/auth/callback/credentials.
+                    const ip = getClientIp(request.headers);
+                    if (!(await reserveLoginAttempt("api", email, ip))) {
+                        const blocked = new CredentialsSignin();
+                        blocked.code = LOGIN_BLOCKED_CODE;
+                        throw blocked;
+                    }
 
                     const user = await db.user.findUnique({
                         where: {
@@ -130,6 +145,7 @@ export default {
                     )
 
                     if (passwordsMatch) {
+                        await releaseLoginAttempt("api", email, ip);
                         // Respaldo de seguridad: cierra un POST directo a
                         // /api/auth/callback/credentials que evite la acción
                         // login() por completo. No puede llevar un mensaje útil

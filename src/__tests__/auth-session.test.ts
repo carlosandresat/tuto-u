@@ -26,7 +26,14 @@ vi.mock("@/lib/db", () => {
   return { db };
 });
 
+vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }));
+vi.mock("@/lib/login-throttle", () => ({
+  clearLoginAttempts: vi.fn(),
+  getClientIp: vi.fn(() => null),
+}));
+
 import { db } from "@/lib/db";
+import { clearLoginAttempts } from "@/lib/login-throttle";
 import "@/auth";
 import authConfig, {
   SESSION_MAX_AGE_SECONDS,
@@ -199,5 +206,6 @@ describe("actions/new-password", () => {
     expect(update.data.passwordChangedAt.getTime()).toBeGreaterThanOrEqual(before);
     expect(update.data.password).not.toBe("nueva12345");
     expect(ops.find((op: any) => op.op === "delete").args).toEqual({ where: { id: "t1" } });
+    expect(clearLoginAttempts).toHaveBeenCalledTimes(1);
   });
 });

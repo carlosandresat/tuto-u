@@ -168,6 +168,17 @@ model EmailVerificationCode {
   @@map("email_verification_codes")
 }
 
+// Intentos de inicio de sesión por correo e IP. `key` es un HMAC: ni el correo
+// ni la IP se guardan en texto. Ver src/lib/login-throttle.ts.
+model LoginThrottle {
+  key       String   @id
+  attempts  Int
+  expiresAt DateTime @map("expires_at")
+
+  @@index([expiresAt])
+  @@map("login_throttles")
+}
+
 model Preregister {
   id       String  @id @default(cuid())
   gender   String?
