@@ -1,7 +1,7 @@
 name: CI
 
-# Revisa cada subida. No usa secretos ni toca Neon: la base es un contenedor que
-# se crea y se borra en cada corrida, y las claves de abajo son inventadas.
+# Revisa cada subida. No usa secretos ni toca Neon: las bases son temporales, se
+# crean y se borran en cada corrida, y las claves de abajo son inventadas.
 on:
   push:
   # Las ramas de este repo ya se revisan con `push`; esto cubre los forks.
@@ -52,6 +52,10 @@ jobs:
       - name: Pruebas
         if: ${{ !cancelled() }}
         run: pnpm test
+      # Crea su propio Postgres; no usa las URL de arriba (ver tests/db/run.mjs).
+      - name: Pruebas con base de datos
+        if: ${{ !cancelled() }}
+        run: pnpm test:db
 
   build:
     name: Migraciones y compilación
