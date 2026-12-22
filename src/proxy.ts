@@ -44,8 +44,8 @@ export const proxy = auth((req) => {
         return Response.redirect(loginUrl)
     }
 
-    // Cuentas anteriores a la casilla del registro: aceptan los Términos una
-    // vez antes de seguir. Las páginas públicas quedan abiertas (hay que poder
+    // Cuentas que no han aceptado la versión vigente de los Términos: la aceptan
+    // antes de seguir. Las páginas públicas quedan abiertas (hay que poder
     // leer /terms y /privacy). Solo con `false` explícito: si la base falló,
     // el dato no se conoce y no se bloquea a nadie.
     //

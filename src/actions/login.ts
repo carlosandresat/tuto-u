@@ -8,6 +8,7 @@ import { safeCallbackUrl } from "@/routes";
 import { AuthError } from "next-auth";
 import { db } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
+import { TERMS_VERSION } from "@/lib/legal";
 import { resolveUserIdentity } from "@/lib/user-identity";
 import {
   VERIFICATION_SEND_FAILED_MESSAGE,
@@ -174,6 +175,7 @@ export const register = async (data: z.infer<typeof RegisterSchema>) => {
           // RegisterSchema ya exigió acceptTerms === true. La hora la pone el
           // servidor: es la constancia de la aceptación.
           termsAcceptedAt: new Date(),
+          termsVersion: TERMS_VERSION,
         },
       });
     } catch (error) {

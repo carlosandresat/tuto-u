@@ -55,6 +55,7 @@ vi.mock("@/lib/verification-cookie", () => ({
 
 import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
+import { TERMS_VERSION } from "@/lib/legal";
 import { signIn } from "@/auth";
 import { resolveUserIdentity } from "@/lib/user-identity";
 import { issueVerificationCode, verifyVerificationCode } from "@/lib/verification-code";
@@ -362,7 +363,10 @@ describe("actions/login - verificación de correo", () => {
         verificationRequired: true,
         message: "Registro realizado con éxito. Te enviamos un código de 6 dígitos.",
       });
-      expect(vi.mocked(db.user.create).mock.calls[0][0].data.termsAcceptedAt).toBeInstanceOf(Date);
+      expect(vi.mocked(db.user.create).mock.calls[0][0].data).toMatchObject({
+        termsAcceptedAt: expect.any(Date),
+        termsVersion: TERMS_VERSION,
+      });
       expect(sendVerificationCodeEmail).toHaveBeenCalledWith(YACHAY_EMAIL, "123456", "Juan");
     });
 

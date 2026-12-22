@@ -5,12 +5,13 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
+import { TERMS_VERSION } from "@/lib/legal";
 import { safeCallbackUrl } from "@/routes";
 import { AcceptTermsSchema } from "@/schemas";
 
 /**
- * Registra que la cuenta de la sesión aceptó los Términos y vuelve a la página
- * que pidió. Para cuentas anteriores a la casilla del registro.
+ * Registra que la cuenta de la sesión aceptó la versión vigente de los Términos
+ * y vuelve a la página que pidió.
  */
 export const acceptTerms = async (
   values: z.infer<typeof AcceptTermsSchema>,
@@ -27,11 +28,15 @@ export const acceptTerms = async (
   }
 
   try {
-    // `termsAcceptedAt: null` conserva la fecha de la primera aceptación. Si
-    // count es 0 ya estaba aceptado (p. ej. en otra pestaña): se sigue igual.
+    // El filtro conserva la fecha si ya había aceptado esta versión (count 0,
+    // p. ej. en otra pestaña): se sigue igual. El null va aparte porque en SQL
+    // `<>` no encuentra las filas nulas.
     await db.user.updateMany({
-      where: { id: session.user.id, termsAcceptedAt: null },
-      data: { termsAcceptedAt: new Date() },
+      where: {
+        id: session.user.id,
+        OR: [{ termsVersion: null }, { termsVersion: { not: TERMS_VERSION } }],
+      },
+      data: { termsAcceptedAt: new Date(), termsVersion: TERMS_VERSION },
     });
   } catch (error) {
     console.error("[acceptTerms] No se pudo guardar la aceptación", error);
