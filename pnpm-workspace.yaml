@@ -2,6 +2,17 @@ packages:
   - '.'
 
 allowBuilds:
+  # Solo pruebas (pnpm test:db). Su postinstall no hace falta: el runner crea los
+  # enlaces en Linux y macOS. Hay que nombrarlos todos: pnpm no admite comodines
+  # aquí y la instalación falla (CI y Vercel incluidos) si falta el de esa plataforma.
+  '@embedded-postgres/darwin-arm64': false
+  '@embedded-postgres/darwin-x64': false
+  '@embedded-postgres/linux-arm': false
+  '@embedded-postgres/linux-arm64': false
+  '@embedded-postgres/linux-ia32': false
+  '@embedded-postgres/linux-ppc64': false
+  '@embedded-postgres/linux-x64': false
+  '@embedded-postgres/windows-x64': false
   '@prisma/engines': true
   bcrypt: true
   prisma: true
