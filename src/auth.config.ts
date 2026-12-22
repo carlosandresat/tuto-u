@@ -4,6 +4,7 @@ import Credentials from "next-auth/providers/credentials"
 import { LoginSchema } from "@/schemas"
 import bcrypt from "bcryptjs"
 import { db } from "@/lib/db"
+import { TERMS_VERSION } from "@/lib/legal"
 
 declare module "next-auth" {
     interface Session {
@@ -48,7 +49,7 @@ export const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
  * iniciado en el instante 0: sigue valiendo hasta que esa cuenta cambie su
  * contraseña.
  *
- * De paso anota en `termsAccepted` si la cuenta aceptó los Términos: proxy.ts
+ * De paso anota en `termsAccepted` si la cuenta aceptó la versión vigente de los Términos: proxy.ts
  * lo necesita en cada petición y así no hace falta otra consulta.
  */
 export const validateTokenAgainstPasswordChange = async (
@@ -56,11 +57,11 @@ export const validateTokenAgainstPasswordChange = async (
 ): Promise<JWT | null> => {
     if (!token.sub) return token
 
-    let user: { passwordChangedAt: Date | null; termsAcceptedAt: Date | null } | null
+    let user: { passwordChangedAt: Date | null; termsVersion: string | null } | null
     try {
         user = await db.user.findUnique({
             where: { id: token.sub },
-            select: { passwordChangedAt: true, termsAcceptedAt: true },
+            select: { passwordChangedAt: true, termsVersion: true },
         })
     } catch (error) {
         // Ante una falla de la base se mantiene la sesión: cerrar la de todos
@@ -77,7 +78,7 @@ export const validateTokenAgainstPasswordChange = async (
     if (user.passwordChangedAt && user.passwordChangedAt.getTime() > authTimeMs) {
         return null
     }
-    token.termsAccepted = Boolean(user.termsAcceptedAt)
+    token.termsAccepted = user.termsVersion === TERMS_VERSION
     return token
 }
 

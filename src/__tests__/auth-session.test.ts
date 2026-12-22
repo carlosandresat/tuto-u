@@ -33,6 +33,7 @@ import authConfig, {
   validateTokenAgainstPasswordChange,
 } from "@/auth.config";
 import { newPassword } from "@/actions/new-password";
+import { TERMS_VERSION } from "@/lib/legal";
 
 const jwtCallback = (args: any) => captured.config.callbacks.jwt(args);
 
@@ -86,7 +87,7 @@ describe("auth - sesiones tras un cambio de contraseña", () => {
     expect(result).toBeNull();
     expect(db.user.findUnique).toHaveBeenCalledWith({
       where: { id: "u1" },
-      select: { passwordChangedAt: true, termsAcceptedAt: true },
+      select: { passwordChangedAt: true, termsVersion: true },
     });
   });
 
@@ -129,11 +130,12 @@ describe("auth - sesiones tras un cambio de contraseña", () => {
 
   it.each([
     [null, false],
-    [new Date(1_000), true],
-  ])("debería llevar al proxy si se aceptaron los términos (%s -> %s)", async (termsAcceptedAt, expected) => {
+    ["2020-01-01", false],
+    [TERMS_VERSION, true],
+  ])("debería llevar al proxy si se aceptó la versión vigente de los términos (%s -> %s)", async (termsVersion, expected) => {
     vi.mocked(db.user.findUnique).mockResolvedValue({
       passwordChangedAt: null,
-      termsAcceptedAt,
+      termsVersion,
     } as any);
 
     const token = await jwtCallback({ token: { sub: "u1" } });

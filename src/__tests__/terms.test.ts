@@ -5,7 +5,7 @@ import { vi, describe, it, expect, beforeEach } from "vitest";
 vi.mock("next-auth", () => ({ default: vi.fn(() => ({ auth: (handler: any) => handler })) }));
 vi.mock("next-auth/providers/credentials", () => ({ default: vi.fn((c: any) => c) }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/db", () => ({ db: { user: { updateMany: vi.fn() } } }));
+vi.mock("@/lib/db", () => ({ db: { user: { updateMany: vi.fn(), findUnique: vi.fn() } } }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((url: string) => {
@@ -17,6 +17,8 @@ import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { proxy } from "@/proxy";
 import { acceptTerms } from "@/actions/terms";
+import { getTermsStatus } from "@/data/terms";
+import { TERMS_VERSION } from "@/lib/legal";
 
 const visit = (path: string, session: object | null, method = "GET"): string | null => {
   const response = (proxy as any)({
@@ -63,6 +65,19 @@ describe("proxy - aceptación de los términos", () => {
   });
 });
 
+describe("data/terms - getTermsStatus", () => {
+  it.each([
+    [null, "pending"],
+    ["2020-01-01", "outdated"],
+    [TERMS_VERSION, "accepted"],
+  ])("debería distinguir la versión aceptada (%s -> %s)", async (termsVersion, expected) => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: "user123" } } as any);
+    vi.mocked(db.user.findUnique).mockResolvedValue({ termsVersion } as any);
+
+    expect(await getTermsStatus()).toBe(expected);
+  });
+});
+
 describe("actions/terms - acceptTerms", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -70,13 +85,16 @@ describe("actions/terms - acceptTerms", () => {
     vi.mocked(db.user.updateMany).mockResolvedValue({ count: 1 });
   });
 
-  it("debería guardar la fecha del usuario de la sesión y volver a la página pedida", async () => {
+  it("debería guardar la fecha y la versión vigente, y volver a la página pedida", async () => {
     await expect(acceptTerms({ acceptTerms: true }, "/home/history")).rejects.toThrow(
       "REDIRECT /home/history"
     );
     expect(db.user.updateMany).toHaveBeenCalledWith({
-      where: { id: "user123", termsAcceptedAt: null },
-      data: { termsAcceptedAt: expect.any(Date) },
+      where: {
+        id: "user123",
+        OR: [{ termsVersion: null }, { termsVersion: { not: TERMS_VERSION } }],
+      },
+      data: { termsAcceptedAt: expect.any(Date), termsVersion: TERMS_VERSION },
     });
   });
 

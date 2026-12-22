@@ -14,14 +14,14 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { hasAcceptedTerms } from "@/data/terms";
+import { getTermsStatus } from "@/data/terms";
 import { CALLBACK_URL_PARAM, safeCallbackUrl } from "@/routes";
 
 export const metadata: Metadata = {
   title: "Acepta los Términos | Tuto-U",
 };
 
-// proxy.ts manda aquí a las cuentas con sesión que todavía no han aceptado.
+// proxy.ts manda aquí a las cuentas con sesión que no han aceptado la versión vigente.
 export default async function AcceptTermsPage({
   searchParams,
 }: {
@@ -29,7 +29,8 @@ export default async function AcceptTermsPage({
 }) {
   const callbackUrl = safeCallbackUrl((await searchParams)[CALLBACK_URL_PARAM]);
 
-  if (await hasAcceptedTerms()) {
+  const status = await getTermsStatus();
+  if (status === "accepted") {
     redirect(callbackUrl);
   }
 
@@ -44,8 +45,9 @@ export default async function AcceptTermsPage({
         <CardHeader>
           <CardTitle>Antes de continuar</CardTitle>
           <CardDescription>
-            Publicamos los Términos y Condiciones y la Política de Privacidad de Tuto-U. Léelos y
-            acéptalos para seguir usando tu cuenta. Solo te lo pediremos esta vez.
+            {status === "outdated" ? "Actualizamos" : "Publicamos"} los Términos y Condiciones y la
+            Política de Privacidad de Tuto-U. Léelos y acéptalos para seguir usando tu cuenta. Solo
+            te lo volveremos a pedir si hay cambios importantes.
           </CardDescription>
         </CardHeader>
         <CardContent>

@@ -13,6 +13,12 @@ export const LEGAL_CONTROLLER_DESCRIPTION =
   "persona natural, que opera la plataforma bajo el nombre Tuto-U";
 export const LEGAL_CONTACT_EMAIL = "carlosarevalodev@gmail.com";
 
+// Versión conjunta de ambos documentos; se guarda en `User.termsVersion` al
+// aceptar. Cambiarla vuelve a pedir la aceptación a TODAS las cuentas: hazlo
+// cuando el cambio sea de fondo, no por una errata. Usa la fecha (AAAA-MM-DD) y
+// no repitas un valor anterior. El texto de cada versión queda en git.
+export const TERMS_VERSION = "2026-12-21";
+
 // Al cambiar el contenido de un documento, actualiza su fecha.
 export const TERMS_LAST_UPDATED = "11 de diciembre de 2026";
 export const PRIVACY_LAST_UPDATED = "21 de diciembre de 2026";

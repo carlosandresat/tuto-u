@@ -13,7 +13,8 @@ export const metadata: Metadata = {
 
 // Cada afirmación de esta página describe lo que hace el código hoy. Si cambias
 // qué datos se guardan, quién los ve o qué proveedores se usan, actualiza la
-// sección correspondiente y PRIVACY_LAST_UPDATED (src/lib/legal.ts).
+// sección correspondiente y PRIVACY_LAST_UPDATED (src/lib/legal.ts). Si el
+// cambio es de fondo, cambia también TERMS_VERSION.
 const sections: LegalSection[] = [
   {
     id: "responsable",
@@ -36,8 +37,8 @@ const sections: LegalSection[] = [
           <li>
             <strong>Datos de cuenta:</strong> nombre, apellido, correo institucional, un nombre de usuario que
             generamos a partir de tu correo y tu contraseña. La contraseña se guarda transformada con un algoritmo
-            de hash (bcrypt): nunca la guardamos ni la vemos en texto plano. También guardamos la fecha en que aceptaste
-            los Términos y esta política.
+            de hash (bcrypt): nunca la guardamos ni la vemos en texto plano. También guardamos cuándo aceptaste los
+            Términos y esta política, y qué versión.
           </li>
           <li>
             <strong>Datos de perfil que decides agregar:</strong> descripción, número de WhatsApp, foto de perfil y

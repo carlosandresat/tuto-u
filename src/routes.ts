@@ -23,8 +23,7 @@ export const apiAuthPrefix = "/api/auth";
 export const DEFAULT_LOGIN_REDIRECT = "/home"
 
 /**
- * Pantalla donde una cuenta creada antes de la casilla de registro acepta los
- * Términos. Exige sesión, así que no va en publicRoutes.
+ * Pantalla donde una cuenta acepta la versión vigente de los Términos. Exige sesión, así que no va en publicRoutes.
  */
 export const ACCEPT_TERMS_ROUTE = "/accept-terms"
 

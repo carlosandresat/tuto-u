@@ -13,7 +13,8 @@ export const metadata: Metadata = {
 
 // Si cambias una regla de la plataforma que se describe aquí (requisitos de
 // registro, pagos, reportes), actualiza esta página y TERMS_LAST_UPDATED
-// (src/lib/legal.ts).
+// (src/lib/legal.ts). Si el
+// cambio es de fondo, cambia también TERMS_VERSION.
 const sections: LegalSection[] = [
   {
     id: "que-es",

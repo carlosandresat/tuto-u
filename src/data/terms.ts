@@ -1,8 +1,12 @@
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
+import { TERMS_VERSION } from "@/lib/legal";
 
-/** Si la cuenta de la sesión ya aceptó los Términos y la Política de Privacidad. */
-export const hasAcceptedTerms = async (): Promise<boolean> => {
+/** `outdated`: aceptó una versión anterior de los Términos. */
+export type TermsStatus = "accepted" | "outdated" | "pending";
+
+/** Si la cuenta de la sesión aceptó la versión vigente de los Términos. */
+export const getTermsStatus = async (): Promise<TermsStatus> => {
   const session = await auth();
   if (!session?.user?.id) {
     throw new Error("Unauthorized: no active session.");
@@ -10,7 +14,8 @@ export const hasAcceptedTerms = async (): Promise<boolean> => {
 
   const user = await db.user.findUnique({
     where: { id: session.user.id },
-    select: { termsAcceptedAt: true },
+    select: { termsVersion: true },
   });
-  return Boolean(user?.termsAcceptedAt);
+  if (!user?.termsVersion) return "pending";
+  return user.termsVersion === TERMS_VERSION ? "accepted" : "outdated";
 };
