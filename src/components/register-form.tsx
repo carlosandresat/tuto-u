@@ -11,8 +11,8 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { TermsCheckboxField } from "@/components/legal/terms-checkbox-field";
 import { register } from "@/actions/login";
 
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -142,48 +142,7 @@ export function RegisterForm() {
             </FormItem>
           )}
         />
-        <FormField
-          control={form.control}
-          name="acceptTerms"
-          render={({ field }) => (
-            <FormItem>
-              <div className="flex items-start gap-3">
-                <FormControl>
-                  <Checkbox
-                    ref={field.ref}
-                    name={field.name}
-                    checked={field.value ?? false}
-                    onCheckedChange={(checked) => field.onChange(checked === true)}
-                    onBlur={field.onBlur}
-                    disabled={isPending}
-                    className="mt-0.5"
-                  />
-                </FormControl>
-                {/* En otra pestaña, para no perder lo que ya se escribió. */}
-                <FormLabel className="font-normal leading-5">
-                  He leído y acepto los{" "}
-                  <Link
-                    href="/terms"
-                    target="_blank"
-                    className="font-medium underline underline-offset-4"
-                  >
-                    Términos y Condiciones
-                  </Link>{" "}
-                  y la{" "}
-                  <Link
-                    href="/privacy"
-                    target="_blank"
-                    className="font-medium underline underline-offset-4"
-                  >
-                    Política de Privacidad
-                  </Link>
-                  .
-                </FormLabel>
-              </div>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
+        <TermsCheckboxField disabled={isPending} />
 
         <Button type="submit" disabled={isPending} className="w-full sm:w-auto">
           Regístrate

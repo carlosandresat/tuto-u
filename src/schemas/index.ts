@@ -21,6 +21,16 @@ export const LoginSchema = z.object({
   }),
 });
 
+export const AcceptTermsSchema = z.object({
+  acceptTerms: z
+    .boolean({
+      required_error: "Debes aceptar los Términos y la Política de Privacidad",
+    })
+    .refine((accepted) => accepted, {
+      message: "Debes aceptar los Términos y la Política de Privacidad",
+    }),
+});
+
 export const RegisterSchema = z.object({
   firstname: z
     .string({
@@ -52,13 +62,7 @@ export const RegisterSchema = z.object({
     })
     .min(8, "La contraseña debe contener mínimo 8 caracteres")
     .max(16, "La contraseña debe contener máximo 16 caracteres"),
-  acceptTerms: z
-    .boolean({
-      required_error: "Debes aceptar los Términos y la Política de Privacidad",
-    })
-    .refine((accepted) => accepted, {
-      message: "Debes aceptar los Términos y la Política de Privacidad",
-    }),
+  acceptTerms: AcceptTermsSchema.shape.acceptTerms,
 });
 
 export const UserPricingSchema = z.object({
