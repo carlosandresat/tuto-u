@@ -5,6 +5,13 @@ import { LoginSchema } from "@/schemas"
 import bcrypt from "bcryptjs"
 import { db } from "@/lib/db"
 
+declare module "next-auth" {
+    interface Session {
+        /** Solo lo lleva `req.auth` en proxy.ts (ver el callback `session`). */
+        termsAccepted?: boolean
+    }
+}
+
 /**
  * Hash bcrypt (costo 10, igual que el registro) de un secreto aleatorio que
  * nadie conoce. Se compara contra él cuando la cuenta no existe o no tiene
@@ -40,17 +47,20 @@ export const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
  * Un token sin `authTimeMs` (emitido antes de este cambio) cuenta como
  * iniciado en el instante 0: sigue valiendo hasta que esa cuenta cambie su
  * contraseña.
+ *
+ * De paso anota en `termsAccepted` si la cuenta aceptó los Términos: proxy.ts
+ * lo necesita en cada petición y así no hace falta otra consulta.
  */
 export const validateTokenAgainstPasswordChange = async (
     token: JWT
 ): Promise<JWT | null> => {
     if (!token.sub) return token
 
-    let user: { passwordChangedAt: Date | null } | null
+    let user: { passwordChangedAt: Date | null; termsAcceptedAt: Date | null } | null
     try {
         user = await db.user.findUnique({
             where: { id: token.sub },
-            select: { passwordChangedAt: true },
+            select: { passwordChangedAt: true, termsAcceptedAt: true },
         })
     } catch (error) {
         // Ante una falla de la base se mantiene la sesión: cerrar la de todos
@@ -67,6 +77,7 @@ export const validateTokenAgainstPasswordChange = async (
     if (user.passwordChangedAt && user.passwordChangedAt.getTime() > authTimeMs) {
         return null
     }
+    token.termsAccepted = Boolean(user.termsAcceptedAt)
     return token
 }
 
@@ -83,6 +94,14 @@ export default {
             // Devolver null hace que @auth/core trate la sesión como
             // inexistente (auth() y req.auth son null) y borre la cookie.
             return validateTokenAgainstPasswordChange(token)
+        },
+        // Para proxy.ts, que usa esta config tal cual. src/auth.ts define su
+        // propio `session`, así que auth() no expone este dato.
+        session({ session, token }) {
+            if (typeof token.termsAccepted === "boolean") {
+                session.termsAccepted = token.termsAccepted
+            }
+            return session
         },
     },
     providers: [

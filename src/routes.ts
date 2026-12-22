@@ -22,6 +22,12 @@ export const apiAuthPrefix = "/api/auth";
 
 export const DEFAULT_LOGIN_REDIRECT = "/home"
 
+/**
+ * Pantalla donde una cuenta creada antes de la casilla de registro acepta los
+ * Términos. Exige sesión, así que no va en publicRoutes.
+ */
+export const ACCEPT_TERMS_ROUTE = "/accept-terms"
+
 
 /** Nombre del query param con la página a la que volver tras el login. */
 export const CALLBACK_URL_PARAM = "callbackUrl";
