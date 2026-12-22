@@ -1,12 +1,8 @@
 import { db } from "@/lib/db";
 
-export const getPasswordResetTokenByToken = async (token: string) => {
-  try {
-    const passwordResetToken = await db.passwordResetToken.findUnique({
-      where: { token }
-    });
-    return passwordResetToken;
-  } catch {
-    return null;
-  }
-};
+/**
+ * Fila del enlace de recuperación, o null si no existe. Si la base falla, lanza:
+ * quien llama lo registra y no lo confunde con un token inválido.
+ */
+export const getPasswordResetTokenByToken = (token: string) =>
+  db.passwordResetToken.findUnique({ where: { token } });
