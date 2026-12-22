@@ -20,7 +20,7 @@ export const APP_TIME_ZONE_LABEL = "Hora de Ecuador (UTC-5)";
 const HOURS_PER_WEEK = 7 * 24;
 const MS_PER_HOUR = 60 * 60 * 1000;
 
-/** Un bloque semanal: día (0 = domingo … 6 = sábado) y hora (0–23). */
+/** Una hora de la semana: día (0 = domingo … 6 = sábado) y hora de inicio (0–23). */
 export type WeeklySlot = { dayOfWeek: number; timeSlot: number };
 
 const shiftSlot = ({ dayOfWeek, timeSlot }: WeeklySlot, hours: number): WeeklySlot => {
@@ -30,12 +30,12 @@ const shiftSlot = ({ dayOfWeek, timeSlot }: WeeklySlot, hours: number): WeeklySl
   return { dayOfWeek: Math.floor(total / 24), timeSlot: total % 24 };
 };
 
-/** Bloque guardado en UTC → el mismo bloque en hora de Ecuador. */
+/** Hora semanal guardada en UTC → la misma en hora de Ecuador. */
 export function utcSlotToAppSlot(slot: WeeklySlot): WeeklySlot {
   return shiftSlot(slot, APP_UTC_OFFSET_HOURS);
 }
 
-/** Bloque en hora de Ecuador → el bloque UTC que se guarda en la base. */
+/** Hora semanal de Ecuador → la hora UTC que se guarda en la base. */
 export function appSlotToUtcSlot(slot: WeeklySlot): WeeklySlot {
   return shiftSlot(slot, -APP_UTC_OFFSET_HOURS);
 }
@@ -104,7 +104,7 @@ export function formatAppClock(date: Date | string): string {
   return toAppWallClock(date).toISOString().slice(11, 16);
 }
 
-/** 8 → "08:00" — una hora en punto (0–23) que ya está en hora de Ecuador. */
+/** 8 → "08:00" — una hora en punto que ya está en hora de Ecuador; 24 es el final del día. */
 export function formatAppHour(hour: number): string {
   return `${String(hour).padStart(2, "0")}:00`;
 }
