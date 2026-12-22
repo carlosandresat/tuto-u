@@ -10,6 +10,7 @@ import {
   getAppHour,
   getAppDateKey,
   formatAppClock,
+  formatAppHour,
   formatAppWeekdayDate,
 } from "@/lib/app-time";
 
@@ -37,6 +38,16 @@ describe("lib/app-time", () => {
       const result = formatAppDateTime("2026-08-22T02:00:00Z");
       expect(norm(result)).toBe("21 de agosto de 2026, 21:00");
     });
+  });
+
+  it.each([
+    [0, "00:00"],
+    [8, "08:00"],
+    [12, "12:00"],
+    [15, "15:00"],
+    [22, "22:00"],
+  ])("debería escribir la hora %i como %s, en formato de 24 h", (hour, label) => {
+    expect(formatAppHour(hour)).toBe(label);
   });
 
   describe("formatAppDate", () => {

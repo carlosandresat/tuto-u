@@ -104,6 +104,11 @@ export function formatAppClock(date: Date | string): string {
   return toAppWallClock(date).toISOString().slice(11, 16);
 }
 
+/** 8 → "08:00" — una hora en punto (0–23) que ya está en hora de Ecuador. */
+export function formatAppHour(hour: number): string {
+  return `${String(hour).padStart(2, "0")}:00`;
+}
+
 /** "jueves 17 de diciembre" — día de la semana y fecha, huso fijo. */
 export function formatAppWeekdayDate(date: Date | string): string {
   return new Date(date)

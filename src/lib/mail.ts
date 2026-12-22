@@ -1,7 +1,7 @@
 
 import { Resend } from "resend";
 import { capitalizeFirstLetter } from "@/lib/utils"
-import { APP_TIME_ZONE, formatAppDateTime } from "@/lib/app-time"
+import { APP_TIME_ZONE, APP_TIME_ZONE_LABEL, formatAppClock, formatAppDateTime } from "@/lib/app-time"
 import SessionRequestEmail from "@/components/email-templates/session-request";
 import SessionResponseEmail from "@/components/email-templates/session-response-email";
 import SessionCancelEmail from "@/components/email-templates/session-cancel-email";
@@ -79,6 +79,9 @@ const sendEmail = async (payload: {
   }
 };
 
+/** "16:00 - Hora de Ecuador (UTC-5)" */
+const formatSessionTime = (date: Date) => `${formatAppClock(date)} - ${APP_TIME_ZONE_LABEL}`;
+
 export const newSessionTutorNotificationEmail = async (email: string, firstname: string | null, topic: string, dateString:string) => {
   const date = new Date(dateString)
   // Use Intl.DateTimeFormat to format the date
@@ -89,13 +92,7 @@ export const newSessionTutorNotificationEmail = async (email: string, firstname:
     month: 'long',
     day: 'numeric',
   });
-  const formattedTime = date.toLocaleString('en-US', {
-    timeZone: APP_TIME_ZONE, // Specify the desired timezone
-    hour: 'numeric',
-    minute: 'numeric',
-    hour12: true, // Use 12-hour format
-    timeZoneName: 'long',
-  }); 
+  const formattedTime = formatSessionTime(date);
   
   return sendEmail({
     to: email,
@@ -130,13 +127,7 @@ export const sessionResponseNotificationEmail = async (
     month: 'long',
     day: 'numeric',
   });
-  const formattedTime = date.toLocaleString('en-US', {
-    timeZone: APP_TIME_ZONE, // Specify the desired timezone
-    hour: 'numeric',
-    minute: 'numeric',
-    hour12: true, // Use 12-hour format
-    timeZoneName: 'long',
-  }); 
+  const formattedTime = formatSessionTime(date);
   
   return sendEmail({
     to: email,

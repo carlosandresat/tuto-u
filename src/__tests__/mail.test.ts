@@ -8,7 +8,9 @@ vi.mock("resend", () => ({
   },
 }));
 
+import { renderToStaticMarkup } from "react-dom/server";
 import {
+  newSessionTutorNotificationEmail,
   sendVerificationCodeEmail,
   sessionCancelNotificationEmail,
   sessionResponseNotificationEmail,
@@ -51,6 +53,35 @@ describe("sendEmail (vía los helpers de mail.ts)", () => {
     );
 
     expect(result).toEqual({ ok: false, error: "Fallo al renderizar" });
+  });
+
+  it.each([
+    [
+      "la solicitud",
+      () =>
+        newSessionTutorNotificationEmail("tito@yachaytech.edu.ec", "Tito", "Integrales", "2026-12-18T01:00:00.000Z"),
+    ],
+    [
+      "la respuesta",
+      () =>
+        sessionResponseNotificationEmail(
+          "ana@yachaytech.edu.ec",
+          "Tito",
+          "Integrales",
+          new Date("2026-12-18T01:00:00.000Z"),
+          "Ana",
+          "accepted"
+        ),
+    ],
+  ])("debería escribir en el correo de %s la hora de Ecuador en 24 h", async (_caso, send) => {
+    sendMock.mockResolvedValue({ data: { id: "abc" }, error: null });
+
+    await send();
+
+    // 01:00 UTC del viernes 18 = 20:00 del jueves 17 en Ecuador.
+    const html = renderToStaticMarkup(sendMock.mock.calls[0][0].react);
+    expect(html).toContain("</strong> 20:00 - Hora de Ecuador (UTC-5)<");
+    expect(html).toContain("Jueves, 17 de diciembre de 2026");
   });
 
   it("debería mandar los adjuntos solo cuando hay alguno", async () => {
