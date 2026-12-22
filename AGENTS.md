@@ -36,6 +36,12 @@ pnpm build
 
 # Lint the codebase
 pnpm lint
+
+# Unit tests (fast, no database)
+pnpm test
+
+# Integration tests on a temporary local Postgres (see section 8)
+pnpm test:db
 ```
 
 ## 4. Code Style & Conventions
@@ -81,3 +87,26 @@ pnpm lint
   - Use Shadcn's `<Card>` components instead of raw `div`s with custom borders/padding for container elements.
   - Ensure links nested in interactive actions use `<Button asChild><Link href="...">...</Link></Button>` to comply with standard accessibility and hydration patterns.
 
+## 8. Testing
+Pick the cheapest kind that can catch the bug. Test names are in Spanish.
+
+| What you need to check | Kind | Where |
+|---|---|---|
+| Pure logic (dates, schemas, rules) | Plain test | `src/__tests__/`, `pnpm test` |
+| Branches of an action: permissions, messages, errors | Mocked test (`@/lib/db` and `@/auth`) | `src/__tests__/`, `pnpm test` |
+| Behavior that depends on Postgres: locks, simultaneous requests, constraints, transactions, raw SQL | Integration test | `tests/db/*.test.ts`, `pnpm test:db` |
+| What a person sees and clicks | Browser with `pnpm dev` | Neon development branch |
+
+**`pnpm test:db`** needs no Docker and no setup. It starts a temporary Postgres 17 on this machine, applies the real migrations, runs `tests/db` and deletes everything, also after a failure or Ctrl+C. Extra arguments go to Vitest: `pnpm test:db booking -t "candado"`. To add a test, copy `tests/db/booking-races.test.ts`: call `resetDatabase()` in `beforeEach` and `signInAs(user)` before the action. `tests/db/setup.ts` already mocks the session, email delivery and the Next.js request functions; do not mock `@/lib/db`.
+
+**Fictional users** (a tutor, a mentor, two students, an admin) and their courses, prices and availability live only in `tests/db/fictional-users.ts`. Do not invent others. For browser testing, set `FICTIONAL_USERS_PASSWORD` (8 to 16 characters) in your shell, never in a tracked file:
+```bash
+pnpm test:users create --neon-dev
+pnpm test:users remove --neon-dev
+```
+The admin only has access where `ADMIN_EMAILS` includes its email. `remove` stops without changes if a session or other row also involves someone else.
+
+**Rules**
+- Integration tests run only on the local database. Never point them at a remote one or weaken `tests/db/guard.mjs`.
+- The Neon development branch holds a copy of real people's data. Agents may create and remove only the fictional users there, and must not change any other row.
+- Never touch production (`.env`).
