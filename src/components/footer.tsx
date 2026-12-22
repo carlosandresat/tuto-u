@@ -27,10 +27,10 @@ export function Footer({ size = "default", className, ...props }: FooterProps) {
           <span className="font-bold text-foreground">Tuto-U Team</span>.
         </p>
         <nav className="md:ml-auto flex gap-4 md:gap-6 items-center">
-          <Link className="text-xs text-muted-foreground hover:underline hover:text-foreground underline-offset-4" href="#">
+          <Link className="text-xs text-muted-foreground hover:underline hover:text-foreground underline-offset-4" href="/terms">
             Términos y condiciones
           </Link>
-          <Link className="text-xs text-muted-foreground hover:underline hover:text-foreground underline-offset-4" href="#">
+          <Link className="text-xs text-muted-foreground hover:underline hover:text-foreground underline-offset-4" href="/privacy">
             Privacidad
           </Link>
           <ModeToggle />
