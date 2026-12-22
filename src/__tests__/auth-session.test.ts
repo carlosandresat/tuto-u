@@ -86,7 +86,7 @@ describe("auth - sesiones tras un cambio de contraseña", () => {
     expect(result).toBeNull();
     expect(db.user.findUnique).toHaveBeenCalledWith({
       where: { id: "u1" },
-      select: { passwordChangedAt: true },
+      select: { passwordChangedAt: true, termsAcceptedAt: true },
     });
   });
 
@@ -125,6 +125,30 @@ describe("auth - sesiones tras un cambio de contraseña", () => {
     const token = { sub: "u1", authTimeMs: 1 };
 
     expect(await validateTokenAgainstPasswordChange(token)).toBe(token);
+  });
+
+  it.each([
+    [null, false],
+    [new Date(1_000), true],
+  ])("debería llevar al proxy si se aceptaron los términos (%s -> %s)", async (termsAcceptedAt, expected) => {
+    vi.mocked(db.user.findUnique).mockResolvedValue({
+      passwordChangedAt: null,
+      termsAcceptedAt,
+    } as any);
+
+    const token = await jwtCallback({ token: { sub: "u1" } });
+    const session = await authConfig.callbacks.session({ session: { user: {} }, token } as any);
+
+    expect(session.termsAccepted).toBe(expected);
+  });
+
+  it("NO debería afirmar que faltan los términos si la base falla", async () => {
+    vi.mocked(db.user.findUnique).mockRejectedValue(new Error("db caída"));
+
+    const token = await jwtCallback({ token: { sub: "u1" } });
+    const session = await authConfig.callbacks.session({ session: { user: {} }, token } as any);
+
+    expect(session.termsAccepted).toBeUndefined();
   });
 
   it("debería dejar pasar un token sin sub sin consultar la base", async () => {

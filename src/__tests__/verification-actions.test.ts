@@ -326,6 +326,7 @@ describe("actions/login - verificación de correo", () => {
         lastname: "Perez",
         email: YACHAY_EMAIL,
         password: "password123",
+        acceptTerms: true,
       });
 
       expect(result.error).toBeUndefined();
@@ -354,12 +355,14 @@ describe("actions/login - verificación de correo", () => {
         lastname: "Perez",
         email: YACHAY_EMAIL,
         password: "password123",
+        acceptTerms: true,
       });
 
       expect(result).toEqual({
         verificationRequired: true,
         message: "Registro realizado con éxito. Te enviamos un código de 6 dígitos.",
       });
+      expect(vi.mocked(db.user.create).mock.calls[0][0].data.termsAcceptedAt).toBeInstanceOf(Date);
       expect(sendVerificationCodeEmail).toHaveBeenCalledWith(YACHAY_EMAIL, "123456", "Juan");
     });
 
@@ -376,6 +379,7 @@ describe("actions/login - verificación de correo", () => {
         lastname: "Perez",
         email: YACHAY_EMAIL,
         password: "password123",
+        acceptTerms: true,
       });
 
       expect(result).toEqual({ error: "Email ya registrado" });
@@ -396,6 +400,7 @@ describe("actions/login - verificación de correo", () => {
         lastname: "Perez",
         email: YACHAY_EMAIL,
         password: "password123",
+        acceptTerms: true,
       });
 
       expect(result).toEqual({
@@ -421,6 +426,7 @@ describe("actions/login - verificación de correo", () => {
         lastname: "Perez",
         email: YACHAY_EMAIL,
         password: "password123",
+        acceptTerms: true,
       });
 
       expect(result).toEqual({
@@ -438,11 +444,25 @@ describe("actions/login - verificación de correo", () => {
         lastname: "Perez",
         email: YACHAY_EMAIL,
         password: "password123",
+        acceptTerms: true,
       });
 
       expect(result).toEqual({ error: "Email ya registrado" });
       expect(db.user.create).not.toHaveBeenCalled();
       expect(sendVerificationCodeEmail).not.toHaveBeenCalled();
+    });
+
+    it("NO debería crear la cuenta si no se aceptaron los términos, aunque se salte el formulario", async () => {
+      const data = {
+        firstname: "Juan",
+        lastname: "Perez",
+        email: YACHAY_EMAIL,
+        password: "password123",
+      };
+
+      expect(await register({ ...data, acceptTerms: false })).toEqual({ error: "Campos inválidos" });
+      expect(await register(data as any)).toEqual({ error: "Campos inválidos" });
+      expect(db.user.create).not.toHaveBeenCalled();
     });
   });
 

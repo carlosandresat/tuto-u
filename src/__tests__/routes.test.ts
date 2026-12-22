@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { DEFAULT_LOGIN_REDIRECT, safeCallbackUrl } from "@/routes";
+import { DEFAULT_LOGIN_REDIRECT, publicRoutes, safeCallbackUrl } from "@/routes";
 
 describe("routes - safeCallbackUrl", () => {
   it("debería aceptar una ruta relativa simple", () => {
@@ -41,6 +41,15 @@ describe("routes - safeCallbackUrl", () => {
     "debería devolver el destino por defecto para %s",
     (value) => {
       expect(safeCallbackUrl(value)).toBe(DEFAULT_LOGIN_REDIRECT);
+    }
+  );
+});
+
+describe("routes - publicRoutes", () => {
+  it.each([["/terms"], ["/privacy"]])(
+    "debería dejar %s abierta sin sesión, para leerla antes de registrarse",
+    (path) => {
+      expect(publicRoutes).toContain(path);
     }
   );
 });

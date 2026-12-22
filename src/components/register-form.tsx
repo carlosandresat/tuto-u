@@ -12,6 +12,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { TermsCheckboxField } from "@/components/legal/terms-checkbox-field";
 import { register } from "@/actions/login";
 
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -64,7 +65,7 @@ export function RegisterForm() {
           router.push("/auth/verify-email");
         }
       }
-      form.reset({ firstname: "", lastname: "", email: "", password: "" });
+      form.reset({ firstname: "", lastname: "", email: "", password: "", acceptTerms: false });
     });
   }
 
@@ -141,6 +142,7 @@ export function RegisterForm() {
             </FormItem>
           )}
         />
+        <TermsCheckboxField disabled={isPending} />
 
         <Button type="submit" disabled={isPending} className="w-full sm:w-auto">
           Regístrate

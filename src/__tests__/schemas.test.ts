@@ -61,6 +61,7 @@ describe("Schemas de Validación", () => {
         lastname: "Lopez",
         email: MIXED,
         password: "password123",
+        acceptTerms: true,
       });
       expect(result.success).toBe(true);
       if (result.success) expect(result.data.email).toBe(NORMALIZED);
@@ -88,6 +89,7 @@ describe("Schemas de Validación", () => {
         lastname: "Perez",
         email: "juan.perez@yachaytech.edu.ec",
         password: "securepassword",
+        acceptTerms: true,
       });
       expect(result.success).toBe(true);
     });
@@ -98,6 +100,7 @@ describe("Schemas de Validación", () => {
         lastname: "Perez",
         email: "juan.perez@yachaytech.edu.ec",
         password: "securepassword",
+        acceptTerms: true,
       });
       expect(resultShort.success).toBe(false);
 
@@ -106,6 +109,7 @@ describe("Schemas de Validación", () => {
         lastname: "Perez",
         email: "juan.perez@yachaytech.edu.ec",
         password: "securepassword",
+        acceptTerms: true,
       });
       expect(resultLong.success).toBe(false);
     });
@@ -116,6 +120,7 @@ describe("Schemas de Validación", () => {
         lastname: "Perez",
         email: "juan.perez@yachaytech.edu.ec",
         password: "short",
+        acceptTerms: true,
       });
       expect(resultShort.success).toBe(false);
 
@@ -124,8 +129,28 @@ describe("Schemas de Validación", () => {
         lastname: "Perez",
         email: "juan.perez@yachaytech.edu.ec",
         password: "contrasenademasiadolargaparaelregistro",
+        acceptTerms: true,
       });
       expect(resultLong.success).toBe(false);
+    });
+
+    it("debería rechazar un registro sin aceptar los términos", () => {
+      const data = {
+        firstname: "Juan",
+        lastname: "Perez",
+        email: "juan.perez@yachaytech.edu.ec",
+        password: "securepassword",
+      };
+
+      for (const input of [data, { ...data, acceptTerms: false }]) {
+        const result = RegisterSchema.safeParse(input);
+        expect(result.success).toBe(false);
+        if (!result.success) {
+          expect(result.error.flatten().fieldErrors).toEqual({
+            acceptTerms: ["Debes aceptar los Términos y la Política de Privacidad"],
+          });
+        }
+      }
     });
   });
 

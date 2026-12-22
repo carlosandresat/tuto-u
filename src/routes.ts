@@ -4,6 +4,9 @@ export const publicRoutes = [
     "/ourteam",
     "/preregister",
     "/patch-notes",
+    // Términos y Privacidad deben poder leerse antes de crear una cuenta.
+    "/terms",
+    "/privacy",
     // El enlace de restablecimiento debe abrirse aunque haya sesión iniciada.
     "/auth/new-password",
 ];
@@ -18,6 +21,12 @@ export const authRoutes = [
 export const apiAuthPrefix = "/api/auth";
 
 export const DEFAULT_LOGIN_REDIRECT = "/home"
+
+/**
+ * Pantalla donde una cuenta creada antes de la casilla de registro acepta los
+ * Términos. Exige sesión, así que no va en publicRoutes.
+ */
+export const ACCEPT_TERMS_ROUTE = "/accept-terms"
 
 
 /** Nombre del query param con la página a la que volver tras el login. */

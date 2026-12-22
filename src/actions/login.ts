@@ -171,6 +171,9 @@ export const register = async (data: z.infer<typeof RegisterSchema>) => {
           password: hashedPassword,
           username: identity.username,
           universityId: identity.universityId,
+          // RegisterSchema ya exigió acceptTerms === true. La hora la pone el
+          // servidor: es la constancia de la aceptación.
+          termsAcceptedAt: new Date(),
         },
       });
     } catch (error) {

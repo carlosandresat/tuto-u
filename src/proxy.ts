@@ -1,6 +1,7 @@
 import authConfig from "@/auth.config"
 import NextAuth from "next-auth"
 import {
+    ACCEPT_TERMS_ROUTE,
     CALLBACK_URL_PARAM,
     apiAuthPrefix,
     authRoutes,
@@ -41,6 +42,25 @@ export const proxy = auth((req) => {
         const loginUrl = new URL("/auth/login", nextUrl);
         loginUrl.searchParams.set(CALLBACK_URL_PARAM, `${nextUrl.pathname}${nextUrl.search}`);
         return Response.redirect(loginUrl)
+    }
+
+    // Cuentas anteriores a la casilla del registro: aceptan los Términos una
+    // vez antes de seguir. Las páginas públicas quedan abiertas (hay que poder
+    // leer /terms y /privacy). Solo con `false` explícito: si la base falló,
+    // el dato no se conoce y no se bloquea a nadie.
+    //
+    // Los POST (server actions) pasan: tras el login la URL sigue siendo la
+    // página pedida aunque se muestre ACCEPT_TERMS_ROUTE, así que el propio
+    // botón de aceptar hace POST a esa página y redirigirlo lo rompería.
+    if (
+        req.method !== "POST" &&
+        req.auth?.termsAccepted === false &&
+        !isPublicRoute &&
+        nextUrl.pathname !== ACCEPT_TERMS_ROUTE
+    ){
+        const acceptUrl = new URL(ACCEPT_TERMS_ROUTE, nextUrl);
+        acceptUrl.searchParams.set(CALLBACK_URL_PARAM, `${nextUrl.pathname}${nextUrl.search}`);
+        return Response.redirect(acceptUrl)
     }
 
     return
