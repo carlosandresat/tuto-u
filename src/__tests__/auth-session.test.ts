@@ -1,4 +1,4 @@
-import { vi, describe, it, expect, beforeEach } from "vitest";
+import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 
 // Aquí se prueba src/auth.ts en sí, así que en lugar de mockear @/auth se
 // mockea el paquete next-auth: NextAuth(config) guarda la config para poder
@@ -32,6 +32,8 @@ vi.mock("@/lib/login-throttle", () => ({
   getClientIp: vi.fn(() => null),
 }));
 
+import { headers } from "next/headers";
+import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { clearLoginAttempts } from "@/lib/login-throttle";
 import "@/auth";
@@ -184,9 +186,7 @@ describe("actions/new-password", () => {
     vi.mocked(db.user.findUnique).mockReset();
     vi.mocked(db.passwordResetToken.findUnique).mockReset();
     vi.mocked(db.$transaction).mockReset();
-  });
-
-  it("debería guardar passwordChangedAt junto con la contraseña y borrar el token", async () => {
+    vi.mocked(clearLoginAttempts).mockReset();
     vi.mocked(db.passwordResetToken.findUnique).mockResolvedValue({
       id: "t1",
       email: "ana.lopez@yachaytech.edu.ec",
@@ -195,6 +195,13 @@ describe("actions/new-password", () => {
     } as any);
     vi.mocked(db.user.findUnique).mockResolvedValue({ id: "u1" } as any);
     vi.mocked(db.$transaction).mockResolvedValue([] as any);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("debería guardar passwordChangedAt junto con la contraseña y borrar el token", async () => {
     const before = Date.now();
 
     const result = await newPassword({ password: "nueva12345" }, "abc");
@@ -207,5 +214,47 @@ describe("actions/new-password", () => {
     expect(update.data.password).not.toBe("nueva12345");
     expect(ops.find((op: any) => op.op === "delete").args).toEqual({ where: { id: "t1" } });
     expect(clearLoginAttempts).toHaveBeenCalledTimes(1);
+  });
+
+  it("debería dar el error de token inválido si otro envío del mismo enlace lo gastó antes", async () => {
+    vi.mocked(db.$transaction).mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError("No record was found for a delete.", {
+        code: "P2025",
+        clientVersion: "test",
+      })
+    );
+
+    const result = await newPassword({ password: "nueva12345" }, "abc");
+
+    expect(result).toEqual({ error: "¡Token inválido!" });
+    expect(clearLoginAttempts).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["al buscar el usuario", () => vi.mocked(db.user.findUnique)],
+    ["al guardar", () => vi.mocked(db.$transaction)],
+  ])("debería devolver un error, sin lanzar, si la base falla %s", async (_caso, getMock) => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    (getMock() as any).mockRejectedValue(new Error("connection lost"));
+
+    const result = await newPassword({ password: "nueva12345" }, "abc");
+
+    expect(result).toEqual({
+      error: "No se pudo cambiar la contraseña. Inténtalo de nuevo.",
+    });
+    expect(consoleError).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["clearLoginAttempts", () => vi.mocked(clearLoginAttempts).mockRejectedValue(new Error("db caída"))],
+    ["headers()", () => vi.mocked(headers).mockRejectedValueOnce(new Error("sin petición"))],
+  ])("debería confirmar el cambio aunque después falle %s", async (_caso, fail) => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    fail();
+
+    const result = await newPassword({ password: "nueva12345" }, "abc");
+
+    expect(result).toEqual({ success: "¡Contraseña actualizada!" });
+    expect(consoleError).toHaveBeenCalled();
   });
 });
