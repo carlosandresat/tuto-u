@@ -4,6 +4,9 @@ export const publicRoutes = [
     "/ourteam",
     "/preregister",
     "/patch-notes",
+    // Términos y Privacidad deben poder leerse antes de crear una cuenta.
+    "/terms",
+    "/privacy",
     // El enlace de restablecimiento debe abrirse aunque haya sesión iniciada.
     "/auth/new-password",
 ];
