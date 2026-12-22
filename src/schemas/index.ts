@@ -1,7 +1,14 @@
 import * as z from "zod";
 import { format } from "date-fns";
 import { SESSION_MODALITIES } from "@/lib/session-modality";
-import { MIN_ADVANCE_MS } from "@/lib/booking-rules";
+import {
+  BOOKING_HORIZON_DAYS,
+  FIRST_START_HOUR,
+  LAST_START_HOUR,
+  MIN_ADVANCE_MS,
+  isOfferedStartTime,
+  isWithinBookingHorizon,
+} from "@/lib/booking-rules";
 
 export const LoginSchema = z.object({
   email: z
@@ -157,6 +164,7 @@ export const RateSessionSchema = z.object({
   comment: z.string().max(80, "El comentario no debe contener más de 80 caracteres").optional()
 });
 
+/** Solicitud en el servidor: repite los límites con los que `listFreeSlots` ofrece horarios. */
 export const IndividualSessionActionSchema = z
   .object({
     tutorId: z.string().min(1, "Tutor inválido"),
@@ -178,7 +186,15 @@ export const IndividualSessionActionSchema = z
       message: "Debes solicitar la tutoría con 8 horas de anticipación",
       path: ["sessionDateTime"],
     }
-  );
+  )
+  .refine((schema) => isWithinBookingHorizon(new Date(schema.sessionDateTime), new Date()), {
+    message: `Solo puedes solicitar tutorías para los próximos ${BOOKING_HORIZON_DAYS} días`,
+    path: ["sessionDateTime"],
+  })
+  .refine((schema) => isOfferedStartTime(new Date(schema.sessionDateTime)), {
+    message: `La tutoría debe empezar a una hora en punto, entre las ${FIRST_START_HOUR}:00 y las ${LAST_START_HOUR}:00 (hora de Ecuador)`,
+    path: ["sessionDateTime"],
+  });
 
 export const UserBasicsSchema = z.object({
   description: z

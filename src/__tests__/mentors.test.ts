@@ -193,6 +193,8 @@ describe("programa de mentores", () => {
       vi.mocked(db.individualSession.findFirst).mockResolvedValue(null);
       vi.mocked(db.individualSession.findMany).mockResolvedValue([]);
       vi.mocked(db.individualSession.create).mockResolvedValue({ id: 1 } as any);
+      vi.mocked(db.$transaction).mockImplementation((async (fn: any) =>
+        fn({ ...db, $executeRaw: vi.fn() })) as any);
 
       await requestIndividualSession({
         studentId: "student1",

@@ -1,10 +1,11 @@
 import { db } from "@/lib/db";
-import { getAppHour, type WeeklySlot } from "@/lib/app-time";
+import type { Prisma } from "@/generated/prisma/client";
+import type { WeeklySlot } from "@/lib/app-time";
 import {
   BOOKING_HORIZON_DAYS,
-  FIRST_START_HOUR,
-  LAST_START_HOUR,
   MIN_ADVANCE_MS,
+  isOfferedStartTime,
+  isWithinBookingHorizon,
 } from "@/lib/booking-rules";
 
 const MS_PER_MINUTE = 60 * 1000;
@@ -84,13 +85,14 @@ export function listFreeSlots({
 }): Date[] {
   const declared = new Set(availability.map((a) => a.dayOfWeek * 24 + a.timeSlot));
   const first = Math.ceil((now.getTime() + MIN_ADVANCE_MS) / MS_PER_HOUR) * MS_PER_HOUR;
-  const last = now.getTime() + horizonDays * 24 * MS_PER_HOUR;
   const slots: Date[] = [];
 
-  for (let t = first; t <= last; t += MS_PER_HOUR) {
-    const start = new Date(t);
-    const appHour = getAppHour(start);
-    if (appHour < FIRST_START_HOUR || appHour > LAST_START_HOUR) continue;
+  for (
+    let start = new Date(first);
+    isWithinBookingHorizon(start, now, horizonDays);
+    start = new Date(start.getTime() + MS_PER_HOUR)
+  ) {
+    if (!isOfferedStartTime(start)) continue;
 
     const isDeclared = slotCandidates({
       dayOfWeek: start.getUTCDay(),
@@ -103,13 +105,17 @@ export function listFreeSlots({
   return slots;
 }
 
+/** `db` o el cliente de una transacción. */
+type SessionReader = Pick<Prisma.TransactionClient, "individualSession">;
+
 /** Sesiones aceptadas de cada tutor que pueden ocuparlo entre `from` y `to`. */
 export async function getBusyIntervals(
   tutorIds: string[],
   from: Date,
-  to: Date
+  to: Date,
+  client: SessionReader = db
 ): Promise<Map<string, BusyInterval[]>> {
-  const rows = await db.individualSession.findMany({
+  const rows = await client.individualSession.findMany({
     where: {
       tutorId: { in: tutorIds },
       status: "accepted",
@@ -127,14 +133,19 @@ export async function getBusyIntervals(
   return busy;
 }
 
-/** ¿El tutor ya tiene una sesión aceptada que choca con esta? */
+/**
+ * ¿El tutor ya tiene una sesión aceptada que choca con esta? Si el resultado
+ * decide una escritura, hay que llamarla dentro de `withTutorScheduleLock` y
+ * pasarle su `tx`.
+ */
 export async function hasAcceptedConflict(
   tutorId: string,
   start: Date | string,
-  durationMinutes: number
+  durationMinutes: number,
+  client: SessionReader = db
 ): Promise<boolean> {
   const startDate = new Date(start);
   const end = new Date(startDate.getTime() + durationMinutes * MS_PER_MINUTE);
-  const busy = await getBusyIntervals([tutorId], startDate, end);
+  const busy = await getBusyIntervals([tutorId], startDate, end, client);
   return overlapsBusy(startDate, durationMinutes, busy.get(tutorId) ?? []);
 }

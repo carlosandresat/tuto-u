@@ -100,9 +100,48 @@ describe("Acciones de ciclo de vida de la sesión", () => {
     vi.mocked(sessionCancelNotificationEmail).mockResolvedValue({ ok: true });
     vi.mocked(sessionResponseNotificationEmail).mockResolvedValue({ ok: true });
     vi.mocked(db.individualSession.findMany).mockResolvedValue([]);
+    vi.mocked(db.$transaction).mockImplementation((async (fn: any) =>
+      fn({ ...db, $executeRaw: vi.fn() })) as any);
   });
 
   describe("acceptSession", () => {
+    it("debería comprobar el choque y aceptar con el cliente de la transacción, después del candado", async () => {
+      signInAs(TUTOR);
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(buildSession() as any);
+      const calls: string[] = [];
+      const step = (name: string, value: unknown) =>
+        vi.fn(async () => {
+          calls.push(name);
+          return value;
+        });
+      const tx = {
+        $executeRaw: step("candado", 1),
+        individualSession: {
+          findMany: step("choque", []),
+          updateMany: step("aceptar", { count: 1 }),
+        },
+      };
+      vi.mocked(db.$transaction).mockImplementation((async (fn: any) => {
+        const result = await fn(tx);
+        calls.push("fin de la transacción");
+        return result;
+      }) as any);
+      vi.mocked(sessionResponseNotificationEmail).mockImplementation(async () => {
+        calls.push("correo");
+        return { ok: true };
+      });
+
+      const result = await acceptSession(7, { place: "Biblioteca" });
+
+      expect(result).toEqual({ success: "La sesión fue aceptada." });
+      expect(calls).toEqual(["candado", "choque", "aceptar", "fin de la transacción", "correo"]);
+      const [sql, key] = tx.$executeRaw.mock.calls[0] as any;
+      expect(sql.join("?")).toContain("pg_advisory_xact_lock");
+      expect(key).toContain(TUTOR);
+      expect(db.individualSession.findMany).not.toHaveBeenCalled();
+      expect(db.individualSession.updateMany).not.toHaveBeenCalled();
+    });
+
     it("debería aceptar una solicitud futura del propio tutor", async () => {
       signInAs(TUTOR);
       const row = buildSession();
@@ -535,10 +574,6 @@ describe("Acciones de ciclo de vida de la sesión", () => {
     const pastAccepted = () =>
       buildSession({ status: "accepted", sessionDateTime: new Date(Date.now() - 2 * HOUR) });
 
-    beforeEach(() => {
-      vi.mocked(db.$transaction).mockImplementation((async (fn: any) => fn(db)) as any);
-    });
-
     it("debería guardar el reporte y dejar la nota propia en 0", async () => {
       signInAs(STUDENT);
       const row = pastAccepted();
@@ -580,9 +615,38 @@ describe("Acciones de ciclo de vida de la sesión", () => {
       const result = await reportSession(7, "Algo");
 
       expect(result).toEqual({
-        error: "Solo puedes reportar una tutoría que ya ocurrió.",
+        error: "Solo puedes reportar una tutoría que ya ocurrió y que no has calificado.",
       });
       expect(db.sessionReport.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["el estudiante", STUDENT, { studentRating: 4.5 }],
+      ["el tutor", TUTOR, { tutorRating: 3 }],
+    ])("no debería pisar la nota si %s ya calificó", async (_parte, userId, rating) => {
+      signInAs(userId);
+      const row = { ...pastAccepted(), ...rating };
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      vi.mocked(db.sessionReport.findFirst).mockResolvedValue(null);
+      mockUpdateManyAgainst(row);
+
+      const result = await reportSession(7, "Algo");
+
+      expect(result).toEqual({
+        error: "Solo puedes reportar una tutoría que ya ocurrió y que no has calificado.",
+      });
+      expect(db.sessionReport.create).not.toHaveBeenCalled();
+    });
+
+    it("debería dejar reportar aunque la otra parte ya haya calificado", async () => {
+      signInAs(STUDENT);
+      const row = { ...pastAccepted(), tutorRating: 5 };
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      vi.mocked(db.sessionReport.findFirst).mockResolvedValue(null);
+      mockUpdateManyAgainst(row);
+
+      expect(await reportSession(7, "Algo")).toEqual({ success: "Recibimos tu reporte." });
+      expect(db.sessionReport.create).toHaveBeenCalled();
     });
 
     it("no debería reportar una sesión rechazada", async () => {
