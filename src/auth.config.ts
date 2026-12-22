@@ -57,11 +57,11 @@ export const validateTokenAgainstPasswordChange = async (
 ): Promise<JWT | null> => {
     if (!token.sub) return token
 
-    let user: { passwordChangedAt: Date | null; termsVersion: string | null } | null
+    let user: { passwordChangedAt: Date | null; termsVersion: string | null; deletedAt: Date | null } | null
     try {
         user = await db.user.findUnique({
             where: { id: token.sub },
-            select: { passwordChangedAt: true, termsVersion: true },
+            select: { passwordChangedAt: true, termsVersion: true, deletedAt: true },
         })
     } catch (error) {
         // Ante una falla de la base se mantiene la sesión: cerrar la de todos
@@ -71,8 +71,8 @@ export const validateTokenAgainstPasswordChange = async (
         return token
     }
 
-    // La cuenta ya no existe: la sesión tampoco.
-    if (!user) return null
+    // La cuenta ya no existe o fue eliminada: la sesión tampoco vale.
+    if (!user || user.deletedAt) return null
 
     const authTimeMs = typeof token.authTimeMs === "number" ? token.authTimeMs : 0
     if (user.passwordChangedAt && user.passwordChangedAt.getTime() > authTimeMs) {

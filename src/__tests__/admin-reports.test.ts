@@ -12,6 +12,7 @@ vi.mock("@/lib/admin", () => ({
 vi.mock("@/lib/db", () => {
   return {
     db: {
+      deletedAccountContact: { deleteMany: vi.fn() },
       sessionReport: {
         findMany: vi.fn(),
         count: vi.fn(),
@@ -156,6 +157,40 @@ describe("data/admin-reports", () => {
 
       expect(result[0].counterpartFullname).toBe("Ana Pérez");
       expect(result[0].counterpartEmail).toBe("ana@yachaytech.edu.ec");
+    });
+
+    it("debería mostrar el contacto conservado cuando la contraparte eliminó su cuenta", async () => {
+      const createdAt = new Date("2026-01-05T00:00:00Z");
+      const deleted = { firstname: "Cuenta", lastname: "eliminada", email: null, whatsapp: null };
+      vi.mocked(db.sessionReport.findMany).mockResolvedValue([
+        {
+          id: 3,
+          description: "x",
+          createdAt,
+          reporterId: "student1",
+          sessionId: 12,
+          reporter: { firstname: "Ana", lastname: "Pérez", email: "ana@yachaytech.edu.ec", whatsapp: null },
+          session: {
+            sessionDateTime: createdAt,
+            topic: "x",
+            status: "accepted",
+            course: { name: "x" },
+            student: { id: "student1" },
+            tutor: {
+              ...deleted,
+              id: "tutor1",
+              retainedContact: { fullname: "Luis Gómez", email: "luis@yachaytech.edu.ec" },
+            },
+          },
+        },
+      ] as any);
+
+      const [report] = await getReports();
+
+      expect(report.counterpartFullname).toBe("Luis Gómez (cuenta eliminada)");
+      expect(report.counterpartEmail).toBe("luis@yachaytech.edu.ec");
+      // Los vencidos se borran antes de leer.
+      expect(db.deletedAccountContact.deleteMany).toHaveBeenCalled();
     });
 
     it("debería lanzar un error genérico si la consulta a la base falla", async () => {

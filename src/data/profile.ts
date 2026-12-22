@@ -10,7 +10,7 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
 export const getUserProfile = async (username: string) => {
     try{
         const user = await db.user.findFirst ({
-            where: {username},
+            where: { username, deletedAt: null },
             include: {
                 tutorCourses: {
                     include: {
@@ -58,7 +58,7 @@ export const getUserProfile = async (username: string) => {
 export const getUserNameByUsername = async (username: string) => {
   try {
     const user = await db.user.findFirst({
-      where: { username },
+      where: { username, deletedAt: null },
       select: {
         firstname: true,
         lastname: true,
@@ -84,7 +84,7 @@ export const getTutorFormData = async (username: string) => {
 
   try {
     const user = await db.user.findFirst({
-      where: { username },
+      where: { username, deletedAt: null },
       include: {
         tutorCourses: {
           include: {

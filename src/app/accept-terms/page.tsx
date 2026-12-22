@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import Image from "next/image";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { logout } from "@/actions/logout";
 import { AcceptTermsForm } from "@/components/legal/accept-terms-form";
-import { ContactEmailLink } from "@/components/legal/legal-document";
 import { PageContainer } from "@/components/page-container";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,7 +15,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { getTermsStatus } from "@/data/terms";
-import { CALLBACK_URL_PARAM, safeCallbackUrl } from "@/routes";
+import { ACCOUNT_ROUTE, CALLBACK_URL_PARAM, safeCallbackUrl } from "@/routes";
 
 export const metadata: Metadata = {
   title: "Acepta los Términos | Tuto-U",
@@ -55,8 +55,11 @@ export default async function AcceptTermsPage({
         </CardContent>
         <CardFooter className="flex-col items-start gap-4 border-t pt-6 text-sm text-muted-foreground">
           <p>
-            Si no estás de acuerdo, puedes cerrar sesión o pedir que eliminemos tu cuenta escribiendo
-            a <ContactEmailLink />.
+            Si no estás de acuerdo, puedes cerrar sesión o{" "}
+            <Link href={ACCOUNT_ROUTE} className="underline underline-offset-4">
+              descargar tus datos y eliminar tu cuenta
+            </Link>
+            .
           </p>
           <form action={logout}>
             <Button type="submit" variant="outline" size="sm">

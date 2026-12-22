@@ -34,6 +34,7 @@ import {
   getUserAvailability,
 } from "@/data/user-configuration";
 import { ProfileAvailabilityForm } from "@/components/profile-availability-form";
+import { ACCOUNT_ROUTE } from "@/routes";
 import { getUserAchievements } from "@/actions/achievements-data";
 
 export default async function MyProfile() {
@@ -209,6 +210,19 @@ export default async function MyProfile() {
             </CardHeader>
             <CardContent>
               <ModeToggle />
+            </CardContent>
+          </Card>
+          <Card className="w-full">
+            <CardHeader>
+              <CardTitle>Tu cuenta y tus datos</CardTitle>
+              <CardDescription>
+                Descarga una copia de tus datos o elimina tu cuenta
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button variant="outline" asChild>
+                <Link href={ACCOUNT_ROUTE}>Gestionar mi cuenta</Link>
+              </Button>
             </CardContent>
           </Card>
         </div>
