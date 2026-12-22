@@ -1,7 +1,8 @@
-import { vi, describe, it, expect, beforeEach } from "vitest";
+import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import { db } from "@/lib/db";
 import { auth } from "@/auth";
 import {
+  getPendingRatings,
   getSessionCalendarEvent,
   getStudentSessions,
   getTutorSessions,
@@ -122,5 +123,83 @@ describe("evento de calendario de una sesión", () => {
 
     expect(await getSessionCalendarEvent(Number("abc"))).toBeNull();
     expect(db.individualSession.findFirst).not.toHaveBeenCalled();
+  });
+});
+
+describe("tutorías por calificar", () => {
+  const now = new Date("2026-12-20T15:00:00.000Z");
+  const pendingRow = (id: number, studentId: string, start: string, duration = 60) => ({
+    id,
+    studentId,
+    sessionDateTime: new Date(start),
+    duration,
+    course: { name: "Cálculo 1" },
+    student: { firstname: "Ana", lastname: "Pérez" },
+    tutor: { firstname: "Tito", lastname: "Tutor" },
+  });
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("debería rechazar sin sesión activa", async () => {
+    vi.mocked(auth).mockResolvedValue(null as any);
+
+    await expect(getPendingRatings()).rejects.toThrow("Unauthorized");
+    expect(db.individualSession.findMany).not.toHaveBeenCalled();
+  });
+
+  it("debería buscar sesiones aceptadas de los últimos 30 días sin la calificación del usuario", async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: "user1" } } as any);
+    vi.mocked(db.individualSession.findMany).mockResolvedValue([]);
+
+    expect(await getPendingRatings()).toEqual([]);
+    expect(db.individualSession.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          status: "accepted",
+          sessionDateTime: { lt: now, gte: new Date("2026-11-20T15:00:00.000Z") },
+          OR: [
+            { studentId: "user1", studentRating: null },
+            { tutorId: "user1", tutorRating: null },
+          ],
+        },
+      })
+    );
+  });
+
+  it("debería indicar el papel del usuario y nombrar a la otra persona", async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: "student1" } } as any);
+    vi.mocked(db.individualSession.findMany).mockResolvedValue([
+      pendingRow(1, "student1", "2026-12-19T20:00:00.000Z"),
+      pendingRow(2, "otro", "2026-12-18T20:00:00.000Z"),
+    ] as any);
+
+    const pending = await getPendingRatings();
+
+    expect(pending.map((p) => [p.sessionId, p.role, p.withName])).toEqual([
+      [1, "student", "Tito Tutor"],
+      [2, "tutor", "Ana Pérez"],
+    ]);
+  });
+
+  it("no debería pedir calificar una tutoría que todavía no termina", async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: "student1" } } as any);
+    vi.mocked(db.individualSession.findMany).mockResolvedValue([
+      // Empezó hace 30 min y dura 1 h.
+      pendingRow(1, "student1", "2026-12-20T14:30:00.000Z", 60),
+      // Terminó justo ahora.
+      pendingRow(2, "student1", "2026-12-20T14:00:00.000Z", 60),
+    ] as any);
+
+    const pending = await getPendingRatings();
+
+    expect(pending.map((p) => p.sessionId)).toEqual([2]);
   });
 });

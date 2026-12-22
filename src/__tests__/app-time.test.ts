@@ -3,7 +3,6 @@ import {
   APP_TIME_ZONE,
   formatAppDateTime,
   formatAppDate,
-  formatAppTime,
   utcSlotToAppSlot,
   appSlotToUtcSlot,
   appDateTimeToUtc,
@@ -44,12 +43,6 @@ describe("lib/app-time", () => {
     it("debería formatear la fecha corta de un logro en el huso de Ecuador", () => {
       const result = formatAppDate(new Date("2026-08-22T02:00:00Z"));
       expect(norm(result)).toBe("21 ago 2026");
-    });
-  });
-
-  describe("formatAppTime", () => {
-    it("debería dar la hora de Ecuador aunque el servidor esté en UTC", () => {
-      expect(norm(formatAppTime(new Date("2026-08-22T02:00:00Z")))).toBe("09:00 PM");
     });
   });
 

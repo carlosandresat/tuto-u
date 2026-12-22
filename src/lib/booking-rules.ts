@@ -14,3 +14,6 @@ export const BOOKING_HORIZON_DAYS = 14;
 /** Primera y última hora de inicio que se ofrecen, en hora de Ecuador. */
 export const FIRST_START_HOUR = 8;
 export const LAST_START_HOUR = 23;
+
+/** Días después de una tutoría en los que la app sigue pidiendo calificarla. */
+export const RATING_PROMPT_DAYS = 30;

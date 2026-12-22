@@ -72,16 +72,6 @@ export function getAppHour(date: Date | string): number {
   return toAppWallClock(date).getUTCHours();
 }
 
-/** "02:00 PM" — solo hora, huso fijo. */
-export function formatAppTime(date: Date | string): string {
-  return new Date(date).toLocaleTimeString("en-US", {
-    timeZone: APP_TIME_ZONE,
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  });
-}
-
 /** "21 de agosto de 2026, 21:00" — fecha y hora, huso fijo. */
 export function formatAppDateTime(date: Date | string): string {
   return new Date(date).toLocaleDateString("es-ES", {

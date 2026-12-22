@@ -9,45 +9,6 @@ import { TutorCard } from "@/components/tutor-card";
 import { getRatedTutors } from "@/data/ratings";
 
 export async function TutorsCarousel() {
-  const tutores = [
-    {
-      tutor: "Tutor #1",
-      rating: 5,
-      pic_url: "/photos/placeholder.jpg",
-      nreviews: 78,
-    },
-    {
-      tutor: "Tutor #2",
-      rating: 4.9,
-      pic_url: "/photos/placeholder.jpg",
-      nreviews: 45,
-    },
-    {
-      tutor: "Tutor #3",
-      rating: 4.7,
-      pic_url: "/photos/placeholder.jpg",
-      nreviews: 19,
-    },
-    {
-      tutor: "Tutor #4",
-      rating: 4.5,
-      pic_url: "/photos/placeholder.jpg",
-      nreviews: 42,
-    },
-    {
-      tutor: "Tutor #5",
-      rating: 4.4,
-      pic_url: "/photos/placeholder.jpg",
-      nreviews: 29,
-    },
-    {
-      tutor: "Tutor #6",
-      rating: 4.2,
-      pic_url: "/photos/placeholder.jpg",
-      nreviews: 45,
-    },
-  ];
-
   const tutorList = await getRatedTutors();
 
   return (

@@ -1,7 +1,8 @@
 import { db } from "@/lib/db"
-import { addHours } from "date-fns";
+import { addDays, addHours } from "date-fns";
 import { auth } from "@/auth";
 import type { SessionCalendarEvent } from "@/lib/ics";
+import { RATING_PROMPT_DAYS } from "@/lib/booking-rules";
 
 
 export const getStudentSessions = async () => {
@@ -224,4 +225,68 @@ export const getSessionCalendarEvent = async (
     place: row.place,
     meetingUrl: row.meetingUrl,
   };
+};
+
+export type PendingRating = {
+  sessionId: number;
+  /** Papel del usuario en la sesión: decide qué calificación le falta. */
+  role: "student" | "tutor";
+  /** La otra persona de la sesión. */
+  withName: string;
+  courseName: string;
+  sessionDateTime: Date;
+};
+
+/**
+ * Tutorías terminadas que el usuario todavía no califica, de la más reciente a
+ * la más antigua. Cuenta las que terminaron en los últimos
+ * `RATING_PROMPT_DAYS` días, como estudiante o como tutor. Un reporte guarda
+ * una calificación de 0, así que una sesión reportada no aparece.
+ */
+export const getPendingRatings = async (): Promise<PendingRating[]> => {
+  const session = await auth();
+  if (!session?.user?.id) {
+    throw new Error("Unauthorized: no active session.");
+  }
+  const currentUserId = session.user.id;
+  const now = new Date();
+
+  const rows = await db.individualSession.findMany({
+    where: {
+      status: "accepted",
+      sessionDateTime: { lt: now, gte: addDays(now, -RATING_PROMPT_DAYS) },
+      OR: [
+        { studentId: currentUserId, studentRating: null },
+        { tutorId: currentUserId, tutorRating: null },
+      ],
+    },
+    orderBy: { sessionDateTime: "desc" },
+    select: {
+      id: true,
+      studentId: true,
+      sessionDateTime: true,
+      duration: true,
+      course: { select: { name: true } },
+      student: { select: { firstname: true, lastname: true } },
+      tutor: { select: { firstname: true, lastname: true } },
+    },
+  });
+
+  // Solo las que ya terminaron: se pide calificar al final, no a mitad de la tutoría.
+  return rows
+    .filter(
+      (row) =>
+        row.sessionDateTime.getTime() + row.duration * 60_000 <= now.getTime()
+    )
+    .map((row) => {
+      const isStudent = row.studentId === currentUserId;
+      const other = isStudent ? row.tutor : row.student;
+      return {
+        sessionId: row.id,
+        role: isStudent ? "student" : "tutor",
+        withName: `${other.firstname} ${other.lastname}`,
+        courseName: row.course.name,
+        sessionDateTime: row.sessionDateTime,
+      };
+    });
 };
