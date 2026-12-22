@@ -17,17 +17,11 @@ const HOURS_PER_WEEK = 7 * 24;
 
 /**
  * Horas de la semana UTC (0 = domingo 00:00 … 167 = sábado 23:00) que cubren
- * los bloques declarados. Única definición de la regla: cada fila
- * `{ dayOfWeek, timeSlot }` es un bloque de 2 h, así que cubre `timeSlot` y la
- * hora siguiente, también al cruzar la medianoche o el fin de semana UTC.
+ * las filas declaradas. Única definición de la regla: cada fila
+ * `{ dayOfWeek, timeSlot }` es una hora.
  */
 function declaredWeekHours(availability: WeeklySlot[]): Set<number> {
-  return new Set(
-    availability.flatMap(({ dayOfWeek, timeSlot }) => {
-      const hour = dayOfWeek * 24 + timeSlot;
-      return [hour, (hour + 1) % HOURS_PER_WEEK];
-    })
-  );
+  return new Set(availability.map(({ dayOfWeek, timeSlot }) => dayOfWeek * 24 + timeSlot));
 }
 
 /** Minutos seguidos declarados desde `start`: 0 si no lo está, `Infinity` si es toda la semana. */

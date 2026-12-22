@@ -54,8 +54,11 @@ const request = (overrides: Partial<Parameters<typeof requestIndividualSession>[
     ...overrides,
   });
 
-/** Bloque de 2 h declarado en hora de Ecuador (0 = domingo), como se guarda: en UTC. */
-const block = (dayOfWeek: number, timeSlot: number) => appSlotToUtcSlot({ dayOfWeek, timeSlot });
+/** Franja `[from, to)` en hora de Ecuador (0 = domingo), como se guarda: una fila UTC por hora. */
+const hours = (dayOfWeek: number, from: number, to: number) =>
+  Array.from({ length: to - from }, (_, i) =>
+    appSlotToUtcSlot({ dayOfWeek, timeSlot: from + i })
+  );
 
 /** Las 168 horas de la semana declaradas. */
 const EVERY_HOUR = Array.from({ length: 7 * 24 }, (_, i) => ({
@@ -75,8 +78,8 @@ describe("disponibilidad del tutor", () => {
     vi.resetAllMocks();
   });
 
-  it("debería consultar solo los bloques de ese tutor", async () => {
-    declare(block(1, 10));
+  it("debería consultar solo las horas de ese tutor", async () => {
+    declare(...hours(1, 10, 12));
 
     await getDeclaredMinutes("tutor1", SESSION_AT);
 
@@ -87,25 +90,31 @@ describe("disponibilidad del tutor", () => {
   });
 
   it.each([
-    ["al inicio del bloque", [block(1, 10)], "2026-11-16T15:00:00.000Z", 120],
-    ["en la segunda hora del bloque", [block(1, 10)], "2026-11-16T16:00:00.000Z", 60],
-    ["a mitad de una hora", [block(1, 10)], "2026-11-16T16:30:00.000Z", 30],
-    ["justo al terminar el bloque", [block(1, 10)], "2026-11-16T17:00:00.000Z", 0],
-    ["antes del bloque", [block(1, 10)], "2026-11-16T14:00:00.000Z", 0],
-    ["en bloques seguidos", [block(1, 12), block(1, 10)], "2026-11-16T16:00:00.000Z", 180],
-    ["en bloques con un hueco", [block(1, 10), block(1, 14)], "2026-11-16T16:00:00.000Z", 60],
-    ["en el mismo bloque de otro día", [block(2, 10)], "2026-11-16T15:00:00.000Z", 0],
-    // Fila lunes 23 UTC: cubre hasta el martes 01:00 UTC.
-    ["al cruzar la medianoche UTC", [{ dayOfWeek: 1, timeSlot: 23 }], "2026-11-17T00:00:00.000Z", 60],
-    // Fila sábado 23 UTC más domingo 01 UTC: seguidas hasta el domingo 03:00 UTC.
+    ["al inicio de la franja", hours(1, 10, 12), "2026-11-16T15:00:00.000Z", 120],
+    ["en la segunda hora de la franja", hours(1, 10, 12), "2026-11-16T16:00:00.000Z", 60],
+    ["a mitad de una hora", hours(1, 10, 12), "2026-11-16T16:30:00.000Z", 30],
+    ["en una sola hora", hours(1, 10, 11), "2026-11-16T15:00:00.000Z", 60],
+    ["justo al terminar esa hora", hours(1, 10, 11), "2026-11-16T16:00:00.000Z", 0],
+    ["antes de la franja", hours(1, 10, 12), "2026-11-16T14:00:00.000Z", 0],
+    ["sin importar el orden de las filas", hours(1, 10, 14).reverse(), "2026-11-16T16:00:00.000Z", 180],
+    ["en franjas con un hueco", [...hours(1, 10, 12), ...hours(1, 14, 16)], "2026-11-16T16:00:00.000Z", 60],
+    ["a la misma hora de otro día", hours(2, 10, 12), "2026-11-16T15:00:00.000Z", 0],
+    // Lunes 23 y martes 00 UTC: seguidas hasta el martes 01:00 UTC.
+    [
+      "al cruzar la medianoche UTC",
+      [{ dayOfWeek: 1, timeSlot: 23 }, { dayOfWeek: 2, timeSlot: 0 }],
+      "2026-11-16T23:00:00.000Z",
+      120,
+    ],
+    // Sábado 23 y domingo 00 UTC: seguidas hasta el domingo 01:00 UTC.
     [
       "al cruzar de sábado a domingo UTC",
-      [{ dayOfWeek: 6, timeSlot: 23 }, { dayOfWeek: 0, timeSlot: 1 }],
+      [{ dayOfWeek: 6, timeSlot: 23 }, { dayOfWeek: 0, timeSlot: 0 }],
       "2026-11-14T23:00:00.000Z",
-      240,
+      120,
     ],
-    ["en el último bloque del día (22:00)", [block(1, 22)], "2026-11-17T04:00:00.000Z", 60],
-    ["sin bloques", [], SESSION_AT, 0],
+    ["en la última hora del día (23:00)", hours(1, 22, 24), "2026-11-17T04:00:00.000Z", 60],
+    ["sin horas", [], SESSION_AT, 0],
   ])("debería contar los minutos declarados %s", async (_caso, availability, start, minutes) => {
     declare(...availability);
 
@@ -124,11 +133,11 @@ describe("hora de Ecuador de punta a punta", () => {
   // el día elegido llega como medianoche LOCAL del navegador.
   const calendarDay = (dayOfWeek: number) => new Date(2026, 10, 15 + dayOfWeek);
 
-  it("debería aceptar en el servidor las dos horas de cada bloque declarado en Ecuador", async () => {
+  it("debería aceptar en el servidor cada hora declarada en Ecuador, y no la siguiente", async () => {
     for (let dayOfWeek = 0; dayOfWeek < 7; dayOfWeek++) {
       for (let hour = 0; hour < 24; hour++) {
-        // El tutor declara el bloque en hora de Ecuador; se guarda en UTC.
-        declare(block(dayOfWeek, hour));
+        // El tutor declara la hora en Ecuador; se guarda en UTC.
+        declare(...hours(dayOfWeek, hour, hour + 1));
 
         // El estudiante elige el mismo día y la misma hora (o la siguiente) en Ecuador.
         for (const offset of [0, 1]) {
@@ -137,7 +146,7 @@ describe("hora de Ecuador de punta a punta", () => {
 
           expect(getAppDayOfWeek(at)).toBe((dayOfWeek + Math.floor((hour + offset) / 24)) % 7);
           expect(getAppHour(at)).toBe((hour + offset) % 24);
-          expect(await getDeclaredMinutes("tutor1", at)).toBe(offset === 0 ? 120 : 60);
+          expect(await getDeclaredMinutes("tutor1", at)).toBe(offset === 0 ? 60 : 0);
         }
       }
     }
@@ -206,7 +215,7 @@ describe("Server Actions - requestIndividualSession", () => {
   });
 
   it("debería rechazar un horario que el tutor no declaró", async () => {
-    declare(block(1, 12));
+    declare(...hours(1, 12, 14));
 
     const result = await request();
 
@@ -221,16 +230,17 @@ describe("Server Actions - requestIndividualSession", () => {
       error_message:
         "La tutoría terminaría fuera del horario disponible del tutor. Elige una duración más corta u otra hora de inicio",
     };
-    // Lunes 11:00 en Ecuador: la segunda hora del bloque de 10:00 a 12:00.
+    // Lunes 11:00 en Ecuador: la segunda hora de la franja de 10:00 a 12:00.
     const AT_11 = "2026-11-16T16:00:00.000Z";
 
     it.each([
-      ["60 min desde la segunda hora", [block(1, 10)], AT_11, 60],
-      ["120 min desde el inicio del bloque", [block(1, 10)], SESSION_AT, 120],
-      ["120 min sobre dos bloques seguidos", [block(1, 10), block(1, 12)], AT_11, 120],
-      ["60 min desde las 23:00", [block(1, 22)], "2026-11-17T04:00:00.000Z", 60],
+      ["60 min en la única hora declarada", hours(1, 11, 12), AT_11, 60],
+      ["60 min desde la segunda hora", hours(1, 10, 12), AT_11, 60],
+      ["120 min desde el inicio de la franja", hours(1, 10, 12), SESSION_AT, 120],
+      ["120 min en medio de una franja más larga", hours(1, 10, 14), AT_11, 120],
+      ["60 min desde las 23:00", hours(1, 22, 24), "2026-11-17T04:00:00.000Z", 60],
       // Sábado 18:00 en Ecuador = 23:00 UTC; termina el domingo 01:00 UTC.
-      ["120 min al cruzar de sábado a domingo UTC", [block(6, 18)], "2026-11-14T23:00:00.000Z", 120],
+      ["120 min al cruzar de sábado a domingo UTC", hours(6, 18, 20), "2026-11-14T23:00:00.000Z", 120],
     ])("debería aceptar %s", async (_caso, availability, sessionDateTime, duration) => {
       declare(...availability);
 
@@ -239,11 +249,12 @@ describe("Server Actions - requestIndividualSession", () => {
     });
 
     it.each([
-      ["90 min desde la segunda hora", [block(1, 10)], AT_11, 90],
-      ["120 min desde la segunda hora", [block(1, 10)], AT_11, 120],
-      ["180 min con un hueco entre bloques", [block(1, 10), block(1, 14)], SESSION_AT, 180],
-      ["120 min desde las 23:00", [block(1, 22)], "2026-11-17T04:00:00.000Z", 120],
-      ["una duración enorme", [block(1, 10)], SESSION_AT, Number.MAX_SAFE_INTEGER],
+      ["90 min en la única hora declarada", hours(1, 11, 12), AT_11, 90],
+      ["90 min desde la segunda hora", hours(1, 10, 12), AT_11, 90],
+      ["120 min desde la segunda hora", hours(1, 10, 12), AT_11, 120],
+      ["180 min con un hueco entre franjas", [...hours(1, 10, 12), ...hours(1, 14, 16)], SESSION_AT, 180],
+      ["120 min desde las 23:00", hours(1, 22, 24), "2026-11-17T04:00:00.000Z", 120],
+      ["una duración enorme", hours(1, 10, 12), SESSION_AT, Number.MAX_SAFE_INTEGER],
     ])("debería rechazar %s", async (_caso, availability, sessionDateTime, duration) => {
       declare(...availability);
 
@@ -253,9 +264,9 @@ describe("Server Actions - requestIndividualSession", () => {
 
     it("debería aceptar exactamente lo que se ofrece, para cada hora y duración", async () => {
       const availability = [
-        block(1, 10), block(1, 12), block(1, 22), // lunes: dos seguidos y el último del día
-        block(3, 8), block(3, 14), // miércoles: con hueco
-        block(6, 18), block(6, 20), // sábado: cruza al domingo UTC
+        ...hours(1, 10, 14), ...hours(1, 22, 24), // lunes: hasta el final del día
+        ...hours(3, 8, 9), ...hours(3, 14, 16), // miércoles: una hora suelta y un hueco
+        ...hours(6, 18, 22), // sábado: cruza al domingo UTC
       ];
       const durations = [45, 60, 90, 120, 150];
       // Miércoles 15:00–16:00 en Ecuador, ya aceptada.
@@ -581,11 +592,11 @@ describe("Server Actions - requestIndividualSession", () => {
 describe("horarios libres", () => {
   // Lunes 9 de noviembre de 2026, 10:00 en Ecuador.
   const now = new Date("2026-11-09T15:00:00.000Z");
-  // Bloque declarado: lunes 19:00–21:00 en Ecuador = martes 00:00 UTC.
-  const availability = [{ dayOfWeek: 2, timeSlot: 0 }];
+  // Franja declarada: lunes 19:00–21:00 en Ecuador = martes 00:00–02:00 UTC.
+  const availability = hours(1, 19, 21);
   const durations = [60];
 
-  it("debería ofrecer las dos horas de cada bloque declarado", () => {
+  it("debería ofrecer cada hora declarada", () => {
     const slots = listFreeSlots({ availability, durations, busy: [], now, horizonDays: 7 });
 
     expect(slots.map((s) => s.start.toISOString())).toEqual([
@@ -612,8 +623,7 @@ describe("horarios libres", () => {
   });
 
   it("no debería ofrecer horas fuera de 08:00–23:00 en Ecuador", () => {
-    // Bloque de 05:00–07:00 en Ecuador = 10:00 UTC.
-    const early = [{ dayOfWeek: 2, timeSlot: 10 }];
+    const early = hours(2, 5, 7);
 
     expect(listFreeSlots({ availability: early, durations, busy: [], now, horizonDays: 7 })).toEqual([]);
   });
@@ -627,10 +637,16 @@ describe("horarios libres", () => {
         s.durations,
       ]);
 
-    it("debería ofrecer en la segunda hora solo lo que termina dentro del bloque", () => {
+    it("debería ofrecer en la segunda hora solo lo que termina dentro de la franja", () => {
       expect(offered({ durations: [45, 60, 90, 120] })).toEqual([
         ["2026-11-10T00:00:00.000Z", [45, 60, 90, 120]],
         ["2026-11-10T01:00:00.000Z", [45, 60]],
+      ]);
+    });
+
+    it("debería ofrecer 30 y 60 min a las 19:00, y nada a las 18:00, si solo declaró de 19:00 a 20:00", () => {
+      expect(offered({ availability: hours(1, 19, 20), durations: [30, 60, 90, 120] })).toEqual([
+        ["2026-11-10T00:00:00.000Z", [30, 60]],
       ]);
     });
 
@@ -641,7 +657,7 @@ describe("horarios libres", () => {
     });
 
     it("debería limitar la duración con la próxima sesión aceptada", () => {
-      const joined = [...availability, { dayOfWeek: 2, timeSlot: 2 }];
+      const joined = hours(1, 19, 23);
       const busy = [{ start: new Date("2026-11-10T02:00:00.000Z"), duration: 60 }];
 
       expect(offered({ availability: joined, busy, durations: [60, 120, 180] })).toEqual([
@@ -651,9 +667,9 @@ describe("horarios libres", () => {
       ]);
     });
 
-    it("debería ofrecer solo 1 h a las 23:00 del último bloque del día", () => {
+    it("debería ofrecer solo 1 h a las 23:00, la última hora del día", () => {
       // Lunes 22:00–24:00 en Ecuador.
-      expect(offered({ availability: [block(1, 22)], durations: [60, 120] })).toEqual([
+      expect(offered({ availability: hours(1, 22, 24), durations: [60, 120] })).toEqual([
         ["2026-11-10T03:00:00.000Z", [60, 120]],
         ["2026-11-10T04:00:00.000Z", [60]],
       ]);
@@ -679,7 +695,7 @@ describe("Server Actions - getCourseSlots", () => {
       image: null,
       sessionModality: "IN_PERSON",
       tutor_pricing: [{ duration: 60, price: { toNumber: () => 5 } }],
-      availabilities: [{ dayOfWeek: 2, timeSlot: 0 }],
+      availabilities: hours(1, 19, 21),
       ...overrides,
     },
   });

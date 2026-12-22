@@ -19,12 +19,16 @@ export const FIRST_START_HOUR = 8;
 export const LAST_START_HOUR = 23;
 
 /**
- * Horas de Ecuador en las que un tutor puede declarar un bloque de 2 h. Única
- * definición: de aquí salen los botones del formulario y lo que acepta el servidor.
+ * Horas de Ecuador que un tutor puede declarar, de una en una: 8 es de 08:00 a
+ * 09:00 y 23, de 23:00 a 24:00. Única definición: de aquí salen las opciones del
+ * formulario y lo que acepta el servidor.
  */
-export const AVAILABILITY_HOURS: readonly number[] = [8, 10, 12, 14, 16, 18, 20, 22];
+export const AVAILABILITY_HOURS: readonly number[] = Array.from(
+  { length: LAST_START_HOUR - FIRST_START_HOUR + 1 },
+  (_, i) => FIRST_START_HOUR + i
+);
 
-/** ¿El bloque UTC empieza en una de las horas que ofrece el formulario? */
+/** ¿La hora UTC es una de las que ofrece el formulario? */
 export function isOfferedAvailabilitySlot(slot: WeeklySlot): boolean {
   return AVAILABILITY_HOURS.includes(utcSlotToAppSlot(slot).timeSlot);
 }

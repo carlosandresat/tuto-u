@@ -68,9 +68,9 @@ describe("lib/app-time", () => {
       expect(appSlotToUtcSlot({ dayOfWeek: 6, timeSlot: 21 })).toEqual({ dayOfWeek: 0, timeSlot: 2 });
     });
 
-    it("debería conservar los 56 bloques del formulario al ir y volver", () => {
+    it("debería conservar las 112 horas del formulario al ir y volver", () => {
       for (let dayOfWeek = 0; dayOfWeek < 7; dayOfWeek++) {
-        for (let timeSlot = 8; timeSlot <= 22; timeSlot += 2) {
+        for (let timeSlot = 8; timeSlot <= 23; timeSlot++) {
           const app = { dayOfWeek, timeSlot };
           expect(utcSlotToAppSlot(appSlotToUtcSlot(app))).toEqual(app);
         }

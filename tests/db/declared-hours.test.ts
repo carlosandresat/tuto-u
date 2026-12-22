@@ -55,8 +55,8 @@ describe("la tutoría entera cabe en el horario declarado", () => {
     expect(await db.individualSession.count()).toBe(1);
   });
 
-  it("debería unir bloques seguidos y parar en la próxima sesión aceptada", async () => {
-    // 11:00–13:00 abarca los bloques de las 10:00 y de las 12:00.
+  it("debería unir horas seguidas y parar en la próxima sesión aceptada", async () => {
+    // 11:00–13:00 abarca dos filas: la de las 11:00 y la de las 12:00.
     const start = bookableStart(11);
     expect((await offeredDurations(start)).course?.toSorted((a, b) => a - b)).toEqual([60, 120]);
 

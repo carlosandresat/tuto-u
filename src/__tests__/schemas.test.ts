@@ -315,7 +315,7 @@ describe("Schemas de Validación", () => {
       expect(TutorAvailabilityEntriesSchema.safeParse([{ dayOfWeek: 99, timeSlot: 8 }]).success).toBe(false);
     });
 
-    it("debería rechazar bloques repetidos", () => {
+    it("debería rechazar horas repetidas", () => {
       const entry = { dayOfWeek: 1, timeSlot: 13 };
       expect(TutorAvailabilityEntriesSchema.safeParse([entry, entry]).success).toBe(false);
     });
@@ -324,16 +324,15 @@ describe("Schemas de Validación", () => {
       const entries = [0, 1, 2, 3, 4, 5, 6].flatMap((dayOfWeek) =>
         AVAILABILITY_HOURS.map((timeSlot) => appSlotToUtcSlot({ dayOfWeek, timeSlot }))
       );
-      expect(entries).toHaveLength(56);
+      expect(entries).toHaveLength(112);
       expect(TutorAvailabilityEntriesSchema.safeParse(entries).success).toBe(true);
     });
 
     it.each([
       ["las 06:00 de Ecuador", { dayOfWeek: 1, timeSlot: 11 }],
-      ["las 09:00 de Ecuador", { dayOfWeek: 1, timeSlot: 14 }],
-      ["las 23:00 de Ecuador (UTC ya es el día siguiente)", { dayOfWeek: 1, timeSlot: 4 }],
+      ["las 07:00 de Ecuador", { dayOfWeek: 1, timeSlot: 12 }],
       ["la medianoche de Ecuador", { dayOfWeek: 1, timeSlot: 5 }],
-    ])("debería rechazar %s, que no tiene botón", (_caso, entry) => {
+    ])("debería rechazar %s, que el formulario no ofrece", (_caso, entry) => {
       expect(TutorAvailabilityEntriesSchema.safeParse([entry]).success).toBe(false);
     });
 
@@ -342,7 +341,7 @@ describe("Schemas de Validación", () => {
       expect(
         TutorAvailabilityEntriesSchema.safeParse([
           { dayOfWeek: 1, timeSlot: 13 },
-          { dayOfWeek: 1, timeSlot: 15 },
+          { dayOfWeek: 1, timeSlot: 14 },
         ]).success
       ).toBe(true);
     });
