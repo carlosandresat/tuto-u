@@ -36,7 +36,8 @@ const sections: LegalSection[] = [
           <li>
             <strong>Datos de cuenta:</strong> nombre, apellido, correo institucional, un nombre de usuario que
             generamos a partir de tu correo y tu contraseña. La contraseña se guarda transformada con un algoritmo
-            de hash (bcrypt): nunca la guardamos ni la vemos en texto plano.
+            de hash (bcrypt): nunca la guardamos ni la vemos en texto plano. También guardamos la fecha en que aceptaste
+            los Términos y esta política.
           </li>
           <li>
             <strong>Datos de perfil que decides agregar:</strong> descripción, número de WhatsApp, foto de perfil y
