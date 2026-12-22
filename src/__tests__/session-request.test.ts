@@ -13,6 +13,7 @@ import {
 import { getTutorRatingSummaries } from "@/data/ratings";
 import { appDateTimeToUtc, appSlotToUtcSlot, getAppDayOfWeek, getAppHour } from "@/lib/app-time";
 import { getCourseSlots, requestIndividualSession } from "@/actions/session-request";
+import { IndividualSessionActionSchema } from "@/schemas";
 import type { SessionModality } from "@/lib/session-modality";
 
 vi.mock("@/lib/db", () => ({
@@ -22,6 +23,7 @@ vi.mock("@/lib/db", () => ({
     tutorCourse: { findFirst: vi.fn(), findMany: vi.fn() },
     tutorAvailability: { findFirst: vi.fn() },
     individualSession: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn() },
+    $transaction: vi.fn(),
   },
 }));
 
@@ -150,6 +152,8 @@ describe("Server Actions - requestIndividualSession", () => {
     vi.mocked(resolveSessionPrice).mockResolvedValue({ price: 5 } as any);
     vi.mocked(db.user.findUnique).mockResolvedValue(null);
     vi.mocked(newSessionTutorNotificationEmail).mockResolvedValue({ ok: true });
+    vi.mocked(db.$transaction).mockImplementation((async (fn: any) =>
+      fn({ ...db, $executeRaw: vi.fn() })) as any);
   });
 
   afterEach(() => {
@@ -386,6 +390,110 @@ describe("Server Actions - requestIndividualSession", () => {
         status: "requested",
       }),
       select: { id: true },
+    });
+  });
+
+  it("debería comprobar y crear con el cliente de la transacción, después del candado del tutor", async () => {
+    const calls: string[] = [];
+    const step = (name: string, value: unknown) =>
+      vi.fn(async () => {
+        calls.push(name);
+        return value;
+      });
+    const tx = {
+      $executeRaw: step("candado", 1),
+      individualSession: {
+        findFirst: step("duplicado", null),
+        findMany: step("choque", []),
+        create: step("crear", { id: 42 }),
+      },
+    };
+    vi.mocked(db.$transaction).mockImplementation((async (fn: any) => {
+      const result = await fn(tx);
+      calls.push("fin de la transacción");
+      return result;
+    }) as any);
+    vi.mocked(db.user.findUnique).mockImplementation((async () => {
+      calls.push("aviso al tutor");
+      return null;
+    }) as any);
+
+    await request();
+
+    expect(calls).toEqual([
+      "candado",
+      "duplicado",
+      "choque",
+      "crear",
+      "fin de la transacción",
+      "aviso al tutor",
+    ]);
+    const [sql, key] = tx.$executeRaw.mock.calls[0] as any;
+    expect(sql.join("?")).toContain("pg_advisory_xact_lock");
+    expect(key).toContain("tutor1");
+    expect(db.individualSession.findFirst).not.toHaveBeenCalled();
+    expect(db.individualSession.findMany).not.toHaveBeenCalled();
+    expect(db.individualSession.create).not.toHaveBeenCalled();
+    expect(redirect).toHaveBeenCalledWith("/request/42");
+  });
+
+  describe("límites de la reserva", () => {
+    const HORIZON_ERROR = "Solo puedes solicitar tutorías para los próximos 14 días";
+    const START_ERROR =
+      "La tutoría debe empezar a una hora en punto, entre las 8:00 y las 23:00 (hora de Ecuador)";
+
+    it.each([
+      ["justo a 8 horas", "2026-11-09T23:00:00.000Z"],
+      ["justo a 14 días", "2026-11-23T15:00:00.000Z"],
+      ["a las 08:00 de Ecuador", "2026-11-16T13:00:00.000Z"],
+      ["a las 23:00 de Ecuador", "2026-11-17T04:00:00.000Z"],
+    ])("debería aceptar una sesión %s", async (_caso, sessionDateTime) => {
+      expect(await request({ sessionDateTime })).toBeUndefined();
+      expect(db.individualSession.create).toHaveBeenCalled();
+    });
+
+    it.each([
+      ["a 14 días y una hora", "2026-11-23T16:00:00.000Z", HORIZON_ERROR],
+      ["a las 07:00 de Ecuador", "2026-11-16T12:00:00.000Z", START_ERROR],
+      ["a las 00:00 de Ecuador", "2026-11-17T05:00:00.000Z", START_ERROR],
+      ["a la media hora", "2026-11-16T15:30:00.000Z", START_ERROR],
+      ["con segundos", "2026-11-16T15:00:01.000Z", START_ERROR],
+      ["con milisegundos", "2026-11-16T15:00:00.001Z", START_ERROR],
+    ])("debería rechazar una sesión %s", async (_caso, sessionDateTime, message) => {
+      expect(await request({ sessionDateTime })).toEqual({ error_message: message });
+      expect(db.tutorAvailability.findFirst).not.toHaveBeenCalled();
+      expect(db.individualSession.create).not.toHaveBeenCalled();
+    });
+
+    it("debería aceptar todo lo que ofrece la pantalla y nada más, hora por hora", () => {
+      const everyHour = Array.from({ length: 7 * 24 }, (_, i) => ({
+        dayOfWeek: Math.floor(i / 24),
+        timeSlot: i % 24,
+      }));
+      // Con la hora en punto el último horario cae justo en el límite de 14 días.
+      for (const now of [NOW, new Date("2026-11-09T15:20:30.500Z")]) {
+        vi.setSystemTime(now);
+        const offered = listFreeSlots({ availability: everyHour, busy: [], now }).map((s) =>
+          s.toISOString()
+        );
+
+        const accepted: string[] = [];
+        for (let hour = 0; hour <= 16 * 24; hour++) {
+          const sessionDateTime = new Date(NOW.getTime() + hour * 3_600_000).toISOString();
+          const { success } = IndividualSessionActionSchema.safeParse({
+            tutorId: "tutor1",
+            courseId: 7,
+            sessionDateTime,
+            duration: 60,
+            online: true,
+            topic: "Integrales por partes",
+          });
+          if (success) accepted.push(sessionDateTime);
+        }
+
+        expect(offered.length).toBeGreaterThan(0);
+        expect(accepted).toEqual(offered);
+      }
     });
   });
 });

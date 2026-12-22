@@ -14,6 +14,7 @@ import {
   isSlotDeclared,
   listFreeSlots,
 } from "@/lib/tutor-availability";
+import { withTutorScheduleLock } from "@/lib/tutor-schedule-lock";
 import { getTutorRatingSummaries } from "@/data/ratings";
 import { BOOKING_HORIZON_DAYS } from "@/lib/booking-rules";
 import type { CourseSlots, TutorOption } from "@/lib/slot-groups";
@@ -182,25 +183,6 @@ export const requestIndividualSession = async (data: {
       return { error_message: "El tutor no tiene disponibilidad en el horario elegido" };
     }
 
-    const duplicate = await db.individualSession.findFirst({
-      where: {
-        studentId: currentUserId,
-        tutorId,
-        sessionDateTime: new Date(sessionDateTime),
-        status: { in: ["requested", "accepted"] },
-      },
-      select: { id: true },
-    });
-    if (duplicate) {
-      return {
-        error_message: "Ya tienes una solicitud con este tutor para ese mismo horario",
-      };
-    }
-
-    if (await hasAcceptedConflict(tutorId, sessionDateTime, duration)) {
-      return { error_message: "El tutor ya tiene una tutoría aceptada en ese horario" };
-    }
-
     // El precio lo decide el servidor (regla de mentores incluida); el `price`
     // que manda el cliente se ignora a propósito.
     const pricing = await resolveSessionPrice({ tutorId, courseId, duration });
@@ -209,21 +191,51 @@ export const requestIndividualSession = async (data: {
       return { error_message: pricing.error };
     }
 
-    const created = await db.individualSession.create({
-      data: { studentId: currentUserId,
-        tutorId,
-        courseId,
-        sessionDateTime,
-        duration,
-        // Un solo valor para las sesiones virtuales, venga lo que venga del cliente.
-        place: online ? "Virtual" : place,
-        online,
-        topic,
-        price: pricing.price,
-         status: "requested" },
-      select: { id: true },
+    // Comprobar y crear van juntos bajo el candado del tutor: un doble envío o
+    // una aceptación simultánea no se cuelan entre un paso y el otro.
+    const start = new Date(sessionDateTime);
+    const result = await withTutorScheduleLock(tutorId, async (tx) => {
+      const duplicate = await tx.individualSession.findFirst({
+        where: {
+          studentId: currentUserId,
+          tutorId,
+          sessionDateTime: start,
+          status: { in: ["requested", "accepted"] },
+        },
+        select: { id: true },
+      });
+      if (duplicate) {
+        return {
+          error_message: "Ya tienes una solicitud con este tutor para ese mismo horario",
+        };
+      }
+
+      if (await hasAcceptedConflict(tutorId, start, duration, tx)) {
+        return { error_message: "El tutor ya tiene una tutoría aceptada en ese horario" };
+      }
+
+      return tx.individualSession.create({
+        data: {
+          studentId: currentUserId,
+          tutorId,
+          courseId,
+          sessionDateTime: start,
+          duration,
+          // Un solo valor para las sesiones virtuales, venga lo que venga del cliente.
+          place: online ? "Virtual" : place,
+          online,
+          topic,
+          price: pricing.price,
+          status: "requested",
+        },
+        select: { id: true },
+      });
     });
-    createdId = created.id;
+
+    if ("error_message" in result) {
+      return { error_message: result.error_message };
+    }
+    createdId = result.id;
   } catch (error) {
     console.error("Failed to create individual session:", error);
     return {
