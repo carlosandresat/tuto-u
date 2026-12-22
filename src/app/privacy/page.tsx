@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { ContactEmailLink, LegalDocument, type LegalSection } from "@/components/legal/legal-document";
 import {
   LEGAL_CONTROLLER_DESCRIPTION,
   LEGAL_CONTROLLER_NAME,
   PRIVACY_LAST_UPDATED,
 } from "@/lib/legal";
+import { REPORT_CONTACT_RETENTION_DAYS } from "@/lib/account-deletion";
+import { ACCOUNT_ROUTE } from "@/routes";
 
 export const metadata: Metadata = {
   title: "Política de Privacidad | Tuto-U",
@@ -187,9 +190,17 @@ const sections: LegalSection[] = [
         </li>
         <li>La sesión en tu navegador vence tras 7 días sin uso.</li>
         <li>
-          Si pides eliminar tu cuenta, borramos o anonimizamos tus datos. Podemos conservar, sin identificarte, el
-          historial de tutorías que también forma parte del historial de la otra persona, y lo necesario para
-          atender un reporte en curso o cumplir una obligación legal.
+          Si eliminas tu cuenta, borramos o anonimizamos tus datos en ese momento. Conservamos, sin tu nombre, las
+          tutorías que también forman parte del historial de la otra persona, con las calificaciones que diste, y el
+          texto de los reportes.
+        </li>
+        <li>
+          Si alguna de tus tutorías tuvo un reporte en los {REPORT_CONTACT_RETENTION_DAYS} días anteriores a eliminar
+          tu cuenta, los administradores conservan tu nombre y tu correo por {REPORT_CONTACT_RETENTION_DAYS} días más,
+          solo para atenderlo. También podemos conservar lo que nos exija una obligación legal.
+        </li>
+        <li>
+          Las copias de seguridad de la base de datos pueden contener datos eliminados hasta que se reemplazan.
         </li>
       </ul>
     ),
@@ -211,7 +222,12 @@ const sections: LegalSection[] = [
         </ul>
         <p>
           Puedes cambiar tu descripción, tu WhatsApp, tu modalidad, tus horarios, tus cursos y tus tarifas desde tu
-          perfil. Para todo lo demás, incluido corregir tu nombre, escríbenos a <ContactEmailLink /> desde tu correo institucional. Responderemos dentro de los plazos
+          perfil. Desde{" "}
+          <Link href={ACCOUNT_ROUTE} className="underline underline-offset-4">
+            Tu cuenta y tus datos
+          </Link>{" "}
+          puedes descargar una copia de tus datos y eliminar tu cuenta. Para todo lo demás, incluido corregir tu
+          nombre, escríbenos a <ContactEmailLink /> desde tu correo institucional. Responderemos dentro de los plazos
           que fija la LOPDP.
         </p>
         <p>
