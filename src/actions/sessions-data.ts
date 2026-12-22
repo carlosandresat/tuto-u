@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { auth } from "@/auth";
 import { ACHIEVEMENT_IDS } from "@/lib/achievements";
@@ -9,6 +10,7 @@ import {
   sessionCancelNotificationEmail,
 } from "@/lib/mail";
 import { hasAcceptedConflict } from "@/lib/tutor-availability";
+import { withTutorScheduleLock } from "@/lib/tutor-schedule-lock";
 import { buildSessionIcs, sessionIcsFilename } from "@/lib/ics";
 import {
   AcceptInPersonSchema,
@@ -175,30 +177,40 @@ const respondToSession = async (
       acceptedDetails = parsedDetails.data;
     }
 
+    const saveResponse = (client: Prisma.TransactionClient) =>
+      client.individualSession.updateMany({
+        where: {
+          id,
+          tutorId: currentUserId,
+          status: "requested",
+          sessionDateTime: { gt: new Date(Date.now() + ONE_HOUR_MS) },
+        },
+        data: { status: response, ...acceptedDetails },
+      });
+
     // Un tutor no puede estar en dos tutorías a la vez. La solicitud misma no
-    // cuenta: todavía está en "requested".
-    if (
-      response === "accepted" &&
-      (await hasAcceptedConflict(
-        currentUserId,
-        existingSession.sessionDateTime,
-        existingSession.duration
-      ))
-    ) {
+    // cuenta: todavía está en "requested". Comprobar y escribir van juntos bajo
+    // el candado del tutor, para que dos aceptaciones simultáneas no se crucen.
+    // Rechazar no ocupa la agenda, así que no lo necesita.
+    const saved =
+      response === "accepted"
+        ? await withTutorScheduleLock(currentUserId, async (tx) =>
+            (await hasAcceptedConflict(
+              currentUserId,
+              existingSession.sessionDateTime,
+              existingSession.duration,
+              tx
+            ))
+              ? null
+              : saveResponse(tx)
+          )
+        : await saveResponse(db);
+
+    if (!saved) {
       return { error: CONFLICT_ERROR };
     }
 
-    const { count } = await db.individualSession.updateMany({
-      where: {
-        id,
-        tutorId: currentUserId,
-        status: "requested",
-        sessionDateTime: { gt: new Date(Date.now() + ONE_HOUR_MS) },
-      },
-      data: { status: response, ...acceptedDetails },
-    });
-
-    if (count === 0) {
+    if (saved.count === 0) {
       return { error: UNAVAILABLE_ERROR };
     }
 
@@ -360,10 +372,11 @@ export const rateSession = async (
 class ReportRejected extends Error {}
 
 /**
- * Reportar. Solo una sesión aceptada que ya ocurrió, una vez por parte. El
- * reporte se guarda y la nota propia queda en 0 ("REPORTED SESSION"), lo que
- * además impide calificar después. Los reportes no cuentan en el promedio
- * público (D1, ver `src/data/ratings.ts`).
+ * Reportar. Solo una sesión aceptada que ya ocurrió, una vez por parte y si
+ * esa parte no la calificó: la condición `<rol>Rating: null` evita pisar la
+ * nota. El reporte se guarda y la nota propia queda en 0 ("REPORTED SESSION"),
+ * lo que además impide calificar después. Los reportes no cuentan en el
+ * promedio público (D1, ver `src/data/ratings.ts`).
  */
 export const reportSession = async (
   sessionId: number,
@@ -416,14 +429,18 @@ export const reportSession = async (
           id,
           status: "accepted",
           sessionDateTime: { lt: new Date() },
-          ...(isStudent ? { studentId: currentUserId } : { tutorId: currentUserId }),
+          ...(isStudent
+            ? { studentId: currentUserId, studentRating: null }
+            : { tutorId: currentUserId, tutorRating: null }),
         },
         data: isStudent
           ? { studentRating: 0, studentComment: "REPORTED SESSION" }
           : { tutorRating: 0, tutorComment: "REPORTED SESSION" },
       });
       if (count === 0) {
-        throw new ReportRejected("Solo puedes reportar una tutoría que ya ocurrió.");
+        throw new ReportRejected(
+          "Solo puedes reportar una tutoría que ya ocurrió y que no has calificado."
+        );
       }
 
       await tx.sessionReport.create({
