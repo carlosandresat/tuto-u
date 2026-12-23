@@ -80,8 +80,8 @@ const SessionResponseEmail = ({
           ) : null}
           {response === "accepted" ? (
             <Text style={text}>
-              Por favor, no olvides calificar la sesión dentro de las 24 horas
-              posteriores a la misma. ¡Gracias!
+              Por favor, no olvides calificar la sesión después de la tutoría.
+              ¡Gracias!
             </Text>
           ) : null}
         </Section>

@@ -37,9 +37,8 @@ const SessionRequestEmail = ({
           <Text style={text}>
             Tienes una nueva solicitud de tutoría. Por favor, acepta o rechaza
             la solicitud y contacta con el estudiante. No olvides acordar de antemano el pago por la tutoría en caso de ser necesario.
-            Ten en cuenta que hay 24 horas después de realizada la tutoría para
-            calificar la sesión, si puedes recordárselo al estudiante sería de
-            mucha ayuda.
+            Después de la tutoría, no olvides calificar la sesión. Si puedes
+            recordárselo al estudiante, sería de mucha ayuda.
           </Text>
           <Section style={infoSection}>
             <Text>
