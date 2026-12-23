@@ -4,7 +4,8 @@ import { db } from "@/lib/db";
 import { normalizeEmail } from "@/lib/email";
 
 /**
- * Límite de intentos de inicio de sesión. No "use server" aquí (ver CLAUDE.md).
+ * Límite de intentos de contraseña: al iniciar sesión y al eliminar la cuenta.
+ * No "use server" aquí (ver CLAUDE.md).
  *
  * Cada intento se cuenta ANTES de comparar la contraseña, con un upsert atómico:
  * así mil peticiones simultáneas no pueden pasar todas antes de que se anote la
@@ -32,13 +33,14 @@ export const LOGIN_BLOCKED_MESSAGE =
   "Demasiados intentos. Espera unos minutos o restablece tu contraseña.";
 
 /**
- * Las dos vías de entrada comparan la contraseña y cada una lleva su cuenta:
+ * Cada lugar que compara la contraseña lleva su propia cuenta. Para entrar hay dos:
  * "form" es login() y "api" es authorize(), al que también se llega con un POST
  * directo a /api/auth/callback/credentials. Un login normal pasa por ambas; con
- * un solo contador se anotaría dos veces.
+ * un solo contador se anotaría dos veces. "delete" es deleteAccount(): va aparte
+ * para que fallar ahí no impida iniciar sesión, ni al revés.
  */
-type LoginScope = "form" | "api";
-const SCOPES: LoginScope[] = ["form", "api"];
+type LoginScope = "form" | "api" | "delete";
+const SCOPES: LoginScope[] = ["form", "api", "delete"];
 
 /**
  * IP del cliente. En Vercel la plataforma fija estos encabezados y descarta los

@@ -86,11 +86,12 @@ describe("lib/login-throttle", () => {
     expect(sentKeys(1)).toEqual(sentKeys(0));
   });
 
-  it("debería llevar cuentas separadas para el formulario y la API", async () => {
+  it("debería llevar cuentas separadas para el formulario, la API y eliminar la cuenta", async () => {
     respondWith(() => 1);
     await reserveLoginAttempt("form", EMAIL, IP);
     await reserveLoginAttempt("api", EMAIL, IP);
-    expect(sentKeys(0).some((k) => sentKeys(1).includes(k))).toBe(false);
+    await reserveLoginAttempt("delete", EMAIL, IP);
+    expect(new Set([0, 1, 2].flatMap((call) => sentKeys(call))).size).toBe(9);
   });
 
   it("debería omitir el contador por IP cuando no se conoce", async () => {
@@ -115,10 +116,10 @@ describe("lib/login-throttle", () => {
     expect(where.OR[0].key.in).not.toContain(ipKey);
   });
 
-  it("debería reiniciar las dos vías al restablecer la contraseña", async () => {
+  it("debería reiniciar todas las vías al restablecer la contraseña", async () => {
     await clearLoginAttempts(EMAIL, IP);
     const where = vi.mocked(db.loginThrottle.deleteMany).mock.calls[0][0]!.where as any;
-    expect(new Set(where.key.in).size).toBe(4);
+    expect(new Set(where.key.in).size).toBe(6);
   });
 
   it("NO debería lanzar si falla la limpieza", async () => {
