@@ -203,6 +203,39 @@ describe("Server Actions - user-configuration", () => {
       expect(revalidatePath).toHaveBeenCalledWith("/home/myprofile");
     });
 
+    it.each([[""], ["   "]])(
+      "debería guardar la descripción sin WhatsApp (%j) y dejar el número en null",
+      async (whatsapp) => {
+        vi.mocked(db.user.update).mockResolvedValue({} as any);
+        const result = await updateUserDescription({ description: "Hola", whatsapp });
+
+        expect(result).toEqual({ success: "Información actualizada" });
+        expect(db.user.update).toHaveBeenCalledWith({
+          where: { id: "user123" },
+          data: { description: "Hola", whatsapp: null },
+        });
+      }
+    );
+
+    it("no debería tocar el número guardado si no se envía", async () => {
+      vi.mocked(db.user.update).mockResolvedValue({} as any);
+      await updateUserDescription({ description: "Hola" });
+
+      expect(db.user.update).toHaveBeenCalledWith({
+        where: { id: "user123" },
+        data: { description: "Hola", whatsapp: undefined },
+      });
+    });
+
+    it.each([["0987654321"], ["+593 987654321"], ["+593"], ["+"]])(
+      "debería seguir rechazando el número no válido %s",
+      async (whatsapp) => {
+        const result = await updateUserDescription({ description: "Hola", whatsapp });
+        expect(result).toHaveProperty("error");
+        expect(db.user.update).not.toHaveBeenCalled();
+      }
+    );
+
     it("debería devolver error si la base falla", async () => {
       vi.mocked(db.user.update).mockRejectedValue(new Error("db caída"));
       const result = await updateUserDescription({

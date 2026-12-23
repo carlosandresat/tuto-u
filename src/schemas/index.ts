@@ -192,16 +192,18 @@ export const UserBasicsSchema = z.object({
     .string()
     .max(160, "La descripción no debe contener más de 160 caracteres")
     .optional(),
+  // Es opcional: el formulario envía "" cuando el campo queda vacío.
   whatsapp: z
     .string()
-    .refine((val) => val.startsWith("+"), {
+    .trim()
+    .refine((val) => val === "" || val.startsWith("+"), {
       message: "El número debe comenzar con '+'.",
     })
-    .refine((val) => /^\+\d+$/.test(val), {
+    .refine((val) => val === "" || /^\+\d+$/.test(val), {
       message:
         "El número solo debe contener dígitos después del '+', sin espacios ni guiones.",
     })
-    .refine((val) => val.length >= 10 && val.length <= 16, {
+    .refine((val) => val === "" || (val.length >= 10 && val.length <= 16), {
       message: "El número debe tener entre 10 y 16 caracteres en total.",
     })
     .optional(),

@@ -79,7 +79,7 @@ export function ProfileBasicsForm({
           name="whatsapp"
           render={({ field }) => (
             <FormItem>
-              <FormLabel className="font-bold">Número de WhatsApp:</FormLabel>
+              <FormLabel className="font-bold">Número de WhatsApp (opcional):</FormLabel>
               <FormControl>
                 <Input
                   className=" max-w-screen-sm"
