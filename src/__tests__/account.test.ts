@@ -180,8 +180,13 @@ describe("data/account-export - getAccountExport", () => {
       university: { name: "Yachay Tech" },
       tutor_pricing: [],
       tutorCourses: [],
-      // Lunes 02:00 UTC = domingo 21:00 en Ecuador.
-      availabilities: [{ dayOfWeek: 1, timeSlot: 2 }],
+      availabilities: [
+        { dayOfWeek: 1, timeSlot: 4 }, // domingo 23:00 en Ecuador
+        { dayOfWeek: 1, timeSlot: 3 }, // domingo 22:00
+        { dayOfWeek: 3, timeSlot: 0 }, // martes 19:00
+        { dayOfWeek: 2, timeSlot: 13 }, // martes 08:00
+        { dayOfWeek: 2, timeSlot: 14 }, // martes 09:00
+      ],
       userAchievements: [],
       reports: [],
     } as any);
@@ -216,9 +221,11 @@ describe("data/account-export - getAccountExport", () => {
     expect(json).not.toContain(ana.password);
   });
 
-  it("debería dar los horarios en hora de Ecuador", async () => {
+  it("debería dar los horarios en hora de Ecuador, con las horas seguidas unidas", async () => {
     expect((await getAccountExport()).tutor.horarios).toEqual([
-      { dia: "domingo", desde: "21:00", hasta: "23:00" },
+      { dia: "martes", desde: "08:00", hasta: "10:00" },
+      { dia: "martes", desde: "19:00", hasta: "20:00" },
+      { dia: "domingo", desde: "22:00", hasta: "24:00" },
     ]);
   });
 });

@@ -9,11 +9,6 @@ import {
 import { db } from "@/lib/db";
 import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
-import {
-  availabilityToFormValues,
-  formValuesToAvailability,
-} from "@/components/profile-availability-form";
-import { AVAILABILITY_HOURS } from "@/lib/booking-rules";
 
 vi.mock("@/lib/db", () => ({
   db: {
@@ -170,9 +165,9 @@ describe("Server Actions - user-configuration", () => {
       ["un día fuera de rango", [{ dayOfWeek: 7, timeSlot: 13 }]],
       ["una hora fuera de rango", [{ dayOfWeek: 1, timeSlot: 24 }]],
       ["una hora no entera", [{ dayOfWeek: 1, timeSlot: 13.5 }]],
-      ["una hora sin botón en el formulario", [{ dayOfWeek: 1, timeSlot: 14 }]],
+      ["una hora que no ofrece el formulario", [{ dayOfWeek: 1, timeSlot: 12 }]],
       [
-        "bloques repetidos",
+        "horas repetidas",
         [
           { dayOfWeek: 1, timeSlot: 13 },
           { dayOfWeek: 1, timeSlot: 13 },
@@ -207,6 +202,39 @@ describe("Server Actions - user-configuration", () => {
       });
       expect(revalidatePath).toHaveBeenCalledWith("/home/myprofile");
     });
+
+    it.each([[""], ["   "]])(
+      "debería guardar la descripción sin WhatsApp (%j) y dejar el número en null",
+      async (whatsapp) => {
+        vi.mocked(db.user.update).mockResolvedValue({} as any);
+        const result = await updateUserDescription({ description: "Hola", whatsapp });
+
+        expect(result).toEqual({ success: "Información actualizada" });
+        expect(db.user.update).toHaveBeenCalledWith({
+          where: { id: "user123" },
+          data: { description: "Hola", whatsapp: null },
+        });
+      }
+    );
+
+    it("no debería tocar el número guardado si no se envía", async () => {
+      vi.mocked(db.user.update).mockResolvedValue({} as any);
+      await updateUserDescription({ description: "Hola" });
+
+      expect(db.user.update).toHaveBeenCalledWith({
+        where: { id: "user123" },
+        data: { description: "Hola", whatsapp: undefined },
+      });
+    });
+
+    it.each([["0987654321"], ["+593 987654321"], ["+593"], ["+"]])(
+      "debería seguir rechazando el número no válido %s",
+      async (whatsapp) => {
+        const result = await updateUserDescription({ description: "Hola", whatsapp });
+        expect(result).toHaveProperty("error");
+        expect(db.user.update).not.toHaveBeenCalled();
+      }
+    );
 
     it("debería devolver error si la base falla", async () => {
       vi.mocked(db.user.update).mockRejectedValue(new Error("db caída"));
@@ -264,83 +292,5 @@ describe("Server Actions - user-configuration", () => {
       expect(result).toEqual({ error: "No se pudo guardar tu modalidad" });
       expect(revalidatePath).not.toHaveBeenCalled();
     });
-  });
-});
-
-describe("Formulario de disponibilidad - hora de Ecuador", () => {
-  const timeOptions = AVAILABILITY_HOURS.map(String);
-  const dias = [0, 1, 2, 3, 4, 5, 6];
-
-  it("debería convertir un bloque de Ecuador a UTC al guardar", () => {
-    const values = availabilityToFormValues([]);
-    values.mondayAvailability = ["8"];
-    values.sundayAvailability = ["22"];
-    // Lunes 08:00 Ecuador = lunes 13:00 UTC; domingo 22:00 Ecuador = lunes 03:00 UTC.
-    expect(formValuesToAvailability(values)).toEqual([
-      { dayOfWeek: 1, timeSlot: 13 },
-      { dayOfWeek: 1, timeSlot: 3 },
-    ]);
-  });
-
-  it("debería mostrar un bloque UTC en el día y la hora de Ecuador", () => {
-    const values = availabilityToFormValues([{ dayOfWeek: 1, timeSlot: 3 }]);
-    expect(values.sundayAvailability).toEqual(["22"]);
-    expect(values.mondayAvailability).toEqual([]);
-  });
-
-  it("no debería mover ningún bloque al guardar y volver a cargar", () => {
-    const values = availabilityToFormValues([]);
-    const keys = Object.keys(values) as (keyof typeof values)[];
-    for (const key of keys) values[key] = [...timeOptions];
-
-    const guardado = formValuesToAvailability(values);
-    expect(guardado).toHaveLength(dias.length * timeOptions.length);
-
-    const recargado = availabilityToFormValues(guardado);
-    for (const key of keys) {
-      expect([...recargado[key]].sort()).toEqual([...timeOptions].sort());
-    }
-    // Y una segunda vuelta da exactamente los mismos bloques UTC.
-    expect(formValuesToAvailability(recargado).sort(
-      (a, b) => a.dayOfWeek * 24 + a.timeSlot - (b.dayOfWeek * 24 + b.timeSlot)
-    )).toEqual(guardado.sort(
-      (a, b) => a.dayOfWeek * 24 + a.timeSlot - (b.dayOfWeek * 24 + b.timeSlot)
-    ));
-  });
-
-  it("no debería depender del huso del navegador", () => {
-    const tzOriginal = process.env.TZ;
-    try {
-      process.env.TZ = "Europe/Madrid";
-      const values = availabilityToFormValues([]);
-      values.fridayAvailability = ["20"];
-      // Viernes 20:00 Ecuador = sábado 01:00 UTC, sin importar el huso del proceso.
-      expect(formValuesToAvailability(values)).toEqual([{ dayOfWeek: 6, timeSlot: 1 }]);
-    } finally {
-      process.env.TZ = tzOriginal;
-    }
-  });
-
-  it("no debería reenviar una fila guardada fuera de los botones, y el servidor debería aceptar el resto", async () => {
-    vi.clearAllMocks();
-    vi.mocked(auth).mockResolvedValue({ user: { id: "user123" } } as any);
-    const visible = [
-      { dayOfWeek: 1, timeSlot: 13 }, // lunes 08:00
-      { dayOfWeek: 1, timeSlot: 3 }, // domingo 22:00
-    ];
-    const hidden = [
-      { dayOfWeek: 1, timeSlot: 14 }, // lunes 09:00
-      { dayOfWeek: 1, timeSlot: 4 }, // domingo 23:00
-      { dayOfWeek: 0, timeSlot: 11 }, // domingo 06:00
-    ];
-
-    const values = availabilityToFormValues([...hidden, ...visible]);
-    expect(values.mondayAvailability).toEqual(["8"]);
-    expect(values.sundayAvailability).toEqual(["22"]);
-
-    const sent = formValuesToAvailability(values);
-    expect(sent).toEqual(visible);
-    expect(await updateUserAvailability(sent)).toEqual({ success: "Horario actualizado" });
-    expect(db.tutorAvailability.deleteMany).toHaveBeenCalledWith({ where: { tutorId: "user123" } });
   });
 });

@@ -1,6 +1,7 @@
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
-import { APP_TIME_ZONE_LABEL, utcSlotToAppSlot } from "@/lib/app-time";
+import { APP_TIME_ZONE_LABEL, formatAppHour } from "@/lib/app-time";
+import { getWeeklyRanges } from "@/lib/hour-ranges";
 import { getTutorRatingSummaries } from "@/data/ratings";
 
 const WEEKDAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
@@ -124,15 +125,13 @@ export const getAccountExport = async () => {
         precio: Number(price),
       })),
       zonaHoraria: APP_TIME_ZONE_LABEL,
-      // Cada fila declara un bloque de 2 horas.
-      horarios: user.availabilities
-        .map(utcSlotToAppSlot)
-        .sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.timeSlot - b.timeSlot)
-        .map(({ dayOfWeek, timeSlot }) => ({
+      horarios: getWeeklyRanges(user.availabilities).flatMap(({ dayOfWeek, ranges }) =>
+        ranges.map(({ from, to }) => ({
           dia: WEEKDAYS[dayOfWeek],
-          desde: `${String(timeSlot).padStart(2, "0")}:00`,
-          hasta: `${String((timeSlot + 2) % 24).padStart(2, "0")}:00`,
-        })),
+          desde: formatAppHour(from),
+          hasta: formatAppHour(to),
+        }))
+      ),
       calificacionPromedio: rating?.rating ?? null,
       calificacionesRecibidas: rating?.reviews ?? 0,
     },

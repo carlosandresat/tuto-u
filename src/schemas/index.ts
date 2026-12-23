@@ -93,16 +93,6 @@ export const UserCoursesSchema = z.object({
   courses: z.array(z.coerce.number()),
 });
 
-export const UserAvailabilitySchema = z.object({
-  mondayAvailability: z.array(z.string()),
-  tuesdayAvailability: z.array(z.string()),
-  wednesdayAvailability: z.array(z.string()),
-  thursdayAvailability: z.array(z.string()),
-  fridayAvailability: z.array(z.string()),
-  saturdayAvailability: z.array(z.string()),
-  sundayAvailability: z.array(z.string()),
-});
-
 /**
  * Formulario de solicitud: `slot` es el instante UTC (ISO) de un horario libre
  * que devolvió el servidor, así que el navegador no convierte husos horarios.
@@ -202,16 +192,18 @@ export const UserBasicsSchema = z.object({
     .string()
     .max(160, "La descripción no debe contener más de 160 caracteres")
     .optional(),
+  // Es opcional: el formulario envía "" cuando el campo queda vacío.
   whatsapp: z
     .string()
-    .refine((val) => val.startsWith("+"), {
+    .trim()
+    .refine((val) => val === "" || val.startsWith("+"), {
       message: "El número debe comenzar con '+'.",
     })
-    .refine((val) => /^\+\d+$/.test(val), {
+    .refine((val) => val === "" || /^\+\d+$/.test(val), {
       message:
         "El número solo debe contener dígitos después del '+', sin espacios ni guiones.",
     })
-    .refine((val) => val.length >= 10 && val.length <= 16, {
+    .refine((val) => val === "" || (val.length >= 10 && val.length <= 16), {
       message: "El número debe tener entre 10 y 16 caracteres en total.",
     })
     .optional(),
@@ -242,8 +234,8 @@ export const RateSessionActionSchema = RateSessionSchema.extend({
 });
 
 /**
- * Disponibilidad semanal tal como se guarda: bloques UTC sin repetir, solo en
- * las horas que ofrece el formulario.
+ * Disponibilidad semanal tal como se guarda: horas UTC sin repetir, solo las
+ * que ofrece el formulario.
  */
 export const TutorAvailabilityEntriesSchema = z
   .array(

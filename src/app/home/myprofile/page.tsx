@@ -26,7 +26,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ModeToggle } from "@/components/mode-toggle";
 import { ProfileCoursesForm } from "@/components/profile-courses-form";
 import { auth } from "@/auth";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Clock } from "lucide-react";
 import {
   getUserPricing,
   getUserData,
@@ -34,6 +34,7 @@ import {
   getUserAvailability,
 } from "@/data/user-configuration";
 import { ProfileAvailabilityForm } from "@/components/profile-availability-form";
+import { APP_TIME_ZONE_LABEL } from "@/lib/app-time";
 import { ACCOUNT_ROUTE } from "@/routes";
 import { getUserAchievements } from "@/actions/achievements-data";
 
@@ -168,13 +169,18 @@ export default async function MyProfile() {
             <CardHeader>
               <CardTitle>Horarios disponibles</CardTitle>
               <CardDescription>
-                Selecciona los horarios en los que estás disponible para ofrecer
-                tutorías
+                Activa los días en los que das tutorías y pon desde y hasta qué
+                hora.
               </CardDescription>
+              <p className="flex items-center gap-2 pt-1.5 text-sm">
+                <Clock aria-hidden="true" className="h-4 w-4 shrink-0" />
+                {APP_TIME_ZONE_LABEL}
+              </p>
             </CardHeader>
             <CardContent>
               <ProfileAvailabilityForm
                 initialAvailability={userAvailability}
+                pricedDurations={pricingConfig.map((row) => row.duration)}
               ></ProfileAvailabilityForm>
             </CardContent>
           </Card>

@@ -45,8 +45,8 @@ export const FICTIONAL_PRICES = [
   { duration: 120, price: 9 },
 ];
 
-/** Bloques de 2 h de todos los días, en hora de Ecuador: de 08:00 a 20:00. */
-const AVAILABLE_HOURS = [8, 10, 12, 14, 16, 18];
+/** Horas de todos los días, en hora de Ecuador: de 08:00 a 20:00. */
+const AVAILABLE_HOURS = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19];
 
 const UNIVERSITY_DOMAIN = "yachaytech.edu.ec";
 

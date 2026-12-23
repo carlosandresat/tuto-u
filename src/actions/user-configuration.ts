@@ -167,7 +167,8 @@ export const updateUserDescription = async (
   try {
     await db.user.update({
       where: { id: currentUserId },
-      data: { description, whatsapp },
+      // Vacío borra el número guardado; si no llega, no se toca.
+      data: { description, whatsapp: whatsapp === "" ? null : whatsapp },
     });
   } catch (error) {
     console.error(error);

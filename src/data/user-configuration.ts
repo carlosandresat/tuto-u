@@ -75,19 +75,16 @@ export const getUserAvailability = async () => {
   }
   const currentUserId = session.user.id;
 
-  try {
-    const data = await db.tutorAvailability.findMany({
-      where: {
-        tutorId: currentUserId,
-      },
-      select: {
-        dayOfWeek: true,
-        timeSlot: true,
-      },
-    });
-    return data;
-  } catch (error) {
-    console.log(error);
-    return [];
-  }
+  // Sin try/catch a propósito: con una lista vacía, el formulario mostraría una
+  // semana sin horas y al guardar borraría el horario real.
+  const data = await db.tutorAvailability.findMany({
+    where: {
+      tutorId: currentUserId,
+    },
+    select: {
+      dayOfWeek: true,
+      timeSlot: true,
+    },
+  });
+  return data;
 };
