@@ -8,6 +8,14 @@ vi.mock("@/auth", () => ({
   }),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/headers", () => ({
+  headers: vi.fn(async () => new Headers({ "x-real-ip": "203.0.113.7" })),
+}));
+vi.mock("@/lib/login-throttle", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/login-throttle")>()),
+  reserveLoginAttempt: vi.fn(),
+  releaseLoginAttempt: vi.fn(),
+}));
 vi.mock("@vercel/blob", () => ({ del: vi.fn() }));
 vi.mock("@/lib/mail", () => ({ sessionCancelNotificationEmail: vi.fn() }));
 vi.mock("@/data/ratings", () => ({ getTutorRatingSummaries: vi.fn() }));
@@ -40,6 +48,11 @@ import { deleteAccount } from "@/actions/account";
 import { getAccountExport } from "@/data/account-export";
 import { getTutorRatingSummaries } from "@/data/ratings";
 import { deleteProfilePicture } from "@/lib/account-deletion";
+import {
+  LOGIN_BLOCKED_MESSAGE,
+  releaseLoginAttempt,
+  reserveLoginAttempt,
+} from "@/lib/login-throttle";
 import { sessionCancelNotificationEmail } from "@/lib/mail";
 
 const PASSWORD = "secreta123";
@@ -61,6 +74,7 @@ const upcoming = {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(auth).mockResolvedValue({ user: { id: "ana" } } as any);
+  vi.mocked(reserveLoginAttempt).mockResolvedValue(true);
   vi.mocked(db.user.findUnique).mockResolvedValue(ana as any);
   vi.mocked(db.user.updateMany).mockResolvedValue({ count: 1 });
   vi.mocked(db.individualSession.findMany).mockResolvedValue([upcoming] as any);
@@ -80,6 +94,29 @@ describe("actions/account - deleteAccount", () => {
     expect(await deleteAccount({ password })).toHaveProperty("error");
     expect(db.$transaction).not.toHaveBeenCalled();
     expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it("NO debería comparar la contraseña ni borrar nada con demasiados intentos", async () => {
+    vi.mocked(reserveLoginAttempt).mockResolvedValue(false);
+    const compare = vi.spyOn(bcrypt, "compare");
+
+    // Ni siquiera con la contraseña correcta: si no, el bloqueo la revelaría.
+    expect(await deleteAccount({ password: PASSWORD })).toEqual({ error: LOGIN_BLOCKED_MESSAGE });
+
+    expect(compare).not.toHaveBeenCalled();
+    expect(db.$transaction).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
+    compare.mockRestore();
+  });
+
+  it("debería contar cada intento y liberarlo solo si la contraseña es correcta", async () => {
+    await deleteAccount({ password: "incorrecta" });
+    expect(reserveLoginAttempt).toHaveBeenCalledWith("delete", ana.email, "203.0.113.7");
+    expect(releaseLoginAttempt).not.toHaveBeenCalled();
+
+    await expect(deleteAccount({ password: PASSWORD })).rejects.toThrow("REDIRECT");
+    expect(reserveLoginAttempt).toHaveBeenCalledTimes(2);
+    expect(releaseLoginAttempt).toHaveBeenCalledWith("delete", ana.email, "203.0.113.7");
   });
 
   it("debería anonimizar la cuenta de la sesión, cancelar, avisar y cerrar la sesión", async () => {

@@ -63,8 +63,8 @@ const sections: LegalSection[] = [
           <li>
             <strong>Datos de seguridad:</strong> códigos de verificación de correo (guardados como hash), enlaces
             para restablecer la contraseña y el registro de cuántos envíos se hicieron, para evitar abusos. Al
-            iniciar sesión también contamos los intentos por correo y dirección IP, guardados como hash
-            con clave: ni tu correo ni tu IP quedan en texto.
+            iniciar sesión o eliminar tu cuenta también contamos los intentos por correo y dirección IP,
+            guardados como hash con clave: ni tu correo ni tu IP quedan en texto.
           </li>
           <li>
             <strong>Datos técnicos:</strong> las cookies descritas en la sección de cookies y estadísticas
@@ -191,7 +191,7 @@ const sections: LegalSection[] = [
           hora.
         </li>
         <li>
-          Los contadores de intentos de inicio de sesión dejan de usarse a los 15 minutos o a la hora, según el caso,
+          Los contadores de intentos de contraseña dejan de usarse a los 15 minutos o a la hora, según el caso,
           y se borran con los siguientes inicios de sesión.
         </li>
         <li>La sesión en tu navegador vence tras 7 días sin uso.</li>
