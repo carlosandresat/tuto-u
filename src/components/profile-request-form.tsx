@@ -43,6 +43,7 @@ import {
   resolveDuration,
 } from "@/lib/slot-groups";
 import type { SessionModality } from "@/lib/session-modality";
+import { RESPONSE_DEADLINE_LABEL } from "@/lib/session-status";
 import { SlotSessionRequestSchema, type SlotSessionRequest } from "@/schemas";
 
 /** Días con horarios que se muestran antes de pulsar "Ver más días". */
@@ -291,8 +292,8 @@ export function ProfileRequestForm({
             />
 
             <p className="text-xs text-muted-foreground">
-              {name.split(" ")[0]} puede aceptar hasta 1 hora antes de la sesión. Te avisaremos
-              por correo cuando responda.
+              {name.split(" ")[0]} puede aceptar hasta {RESPONSE_DEADLINE_LABEL} antes de la
+              sesión. Te avisaremos por correo cuando responda.
             </p>
             <Button type="submit" size="lg" className="h-12 w-full text-base" disabled={isPending}>
               {isPending && <Loader2 className="animate-spin" aria-hidden />}

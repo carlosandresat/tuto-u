@@ -244,7 +244,7 @@ describe("data/admin-stats", () => {
       expect(db.individualSession.groupBy).not.toHaveBeenCalled();
     });
 
-    it("debería incluir los cinco estados conocidos en cero cuando solo hay uno en la base", async () => {
+    it("debería incluir los seis estados conocidos en cero cuando solo hay uno en la base", async () => {
       vi.mocked(db.individualSession.groupBy).mockResolvedValue([
         { status: "requested", _count: { _all: 5 } },
       ] as any);
@@ -253,7 +253,8 @@ describe("data/admin-stats", () => {
       const result = await getSessionsByStatus();
 
       expect(result).toEqual([
-        { status: "requested", label: "Solicitadas", sessions: 5 },
+        { status: "requested", label: "Solicitadas (por responder)", sessions: 5 },
+        { status: "unanswered", label: "Sin respuesta", sessions: 0 },
         { status: "accepted", label: "Aceptadas (por realizarse)", sessions: 0 },
         { status: "completed", label: "Completadas", sessions: 0 },
         { status: "rejected", label: "Rechazadas", sessions: 0 },
@@ -286,6 +287,34 @@ describe("data/admin-stats", () => {
       expect(otherRows).toEqual([{ status: "other", label: "Otras", sessions: 3 }]);
     });
 
+    it("debería separar las solicitudes por responder de las que quedaron sin respuesta", async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-12-20T15:00:00.000Z"));
+      try {
+        vi.mocked(db.individualSession.groupBy).mockResolvedValue([
+          { status: "requested", _count: { _all: 9 } },
+        ] as any);
+        vi.mocked(db.individualSession.count).mockImplementation((async (args: any) =>
+          args.where.status === "requested" ? 7 : 0) as any);
+
+        const result = await getSessionsByStatus();
+
+        expect(db.individualSession.count).toHaveBeenCalledWith({
+          where: {
+            status: "requested",
+            // Justo a 1 h del inicio ya no se puede responder.
+            sessionDateTime: { lte: new Date("2026-12-20T16:00:00.000Z") },
+          },
+        });
+        expect(result.slice(0, 2)).toEqual([
+          { status: "requested", label: "Solicitadas (por responder)", sessions: 2 },
+          { status: "unanswered", label: "Sin respuesta", sessions: 7 },
+        ]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("debería separar aceptadas pendientes de completadas", async () => {
       vi.mocked(db.individualSession.groupBy).mockResolvedValue([
         { status: "accepted", _count: { _all: 10 } },
@@ -314,7 +343,7 @@ describe("data/admin-stats", () => {
       expect(accepted?.sessions).toBe(0);
     });
 
-    it("debería mantener el orden Solicitadas, Aceptadas, Completadas, Rechazadas, Canceladas, Otras", async () => {
+    it("debería mantener el orden Solicitadas, Sin respuesta, Aceptadas, Completadas, Rechazadas, Canceladas, Otras", async () => {
       vi.mocked(db.individualSession.groupBy).mockResolvedValue([
         { status: "requested", _count: { _all: 1 } },
         { status: "accepted", _count: { _all: 1 } },
@@ -328,6 +357,7 @@ describe("data/admin-stats", () => {
 
       expect(result.map((row) => row.status)).toEqual([
         "requested",
+        "unanswered",
         "accepted",
         "completed",
         "rejected",

@@ -9,6 +9,7 @@ export async function StudentView() {
     tutorWhatsapp: string | null;
     status: string;
     tutorFullname: string;
+    courseId: number;
     sessionCourse: string;
     place: string;
     duration: number;

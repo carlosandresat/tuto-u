@@ -10,6 +10,7 @@ import {
   Section,
   Text,
 } from "@react-email/components";
+import { RESPONSE_DEADLINE_LABEL } from "@/lib/session-status";
 
 const SessionRequestEmail = ({
   tutorName,
@@ -39,6 +40,10 @@ const SessionRequestEmail = ({
             la solicitud y contacta con el estudiante. No olvides acordar de antemano el pago por la tutoría en caso de ser necesario.
             Después de la tutoría, no olvides calificar la sesión. Si puedes
             recordárselo al estudiante, sería de mucha ayuda.
+          </Text>
+          <Text style={text}>
+            Puedes responder hasta <strong>{RESPONSE_DEADLINE_LABEL} antes</strong> de
+            la tutoría.
           </Text>
           <Section style={infoSection}>
             <Text>

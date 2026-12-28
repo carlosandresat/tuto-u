@@ -1,4 +1,4 @@
-import { vi, describe, it, expect, beforeEach } from "vitest";
+import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import { db } from "@/lib/db";
 import { auth } from "@/auth";
 import {
@@ -87,6 +87,8 @@ const mockUpdateManyAgainst = (row: ReturnType<typeof buildSession>) => {
         row.sessionDateTime > where.sessionDateTime.gt) &&
       (where.sessionDateTime?.lt === undefined ||
         row.sessionDateTime < where.sessionDateTime.lt) &&
+      (where.sessionDateTime?.gte === undefined ||
+        row.sessionDateTime >= where.sessionDateTime.gte) &&
       (!("studentRating" in where) || where.studentRating === row.studentRating) &&
       (!("tutorRating" in where) || where.tutorRating === row.tutorRating);
     return { count: matches ? 1 : 0 };
@@ -679,6 +681,63 @@ describe("Acciones de ciclo de vida de la sesión", () => {
 
       expect(result).toEqual({ error: "No tienes permiso para reportar esta sesión." });
       expect(db.$transaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("límites exactos de los plazos", () => {
+    const NOW = new Date("2026-12-20T15:00:00.000Z");
+    const WINDOW_ERROR =
+      "Solo puedes calificar o reportar una tutoría durante los 30 días siguientes.";
+    const DAYS_30 = 30 * 24 * HOUR;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(NOW);
+      vi.mocked(db.sessionReport.findFirst).mockResolvedValue(null);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const prepare = (status: string, offsetMs: number, overrides = {}) => {
+      const row = buildSession({
+        status,
+        sessionDateTime: new Date(NOW.getTime() + offsetMs),
+        ...overrides,
+      });
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      mockUpdateManyAgainst(row);
+    };
+
+    it.each([
+      ["aceptar", () => acceptSession(7, { place: "Biblioteca" })],
+      ["rechazar", () => rejectSession(7)],
+    ])("debería dejar %s con más de 1 h, pero no justo a 1 h", async (_accion, respond) => {
+      signInAs(TUTOR);
+      prepare("requested", HOUR + 1);
+      expect(await respond()).toHaveProperty("success");
+
+      prepare("requested", HOUR);
+      expect(await respond()).toEqual({
+        error: "La sesión ya no está disponible para esta acción.",
+      });
+    });
+
+    it.each([
+      ["calificar", STUDENT, () => rateSession(7, 4, undefined)],
+      ["calificar", TUTOR, () => rateSession(7, 4, undefined)],
+      ["reportar", STUDENT, () => reportSession(7, "Algo")],
+      ["reportar", TUTOR, () => reportSession(7, "Algo")],
+    ])("debería dejar %s (%s) justo a los 30 días y no después", async (_accion, user, act) => {
+      signInAs(user);
+      prepare("accepted", -DAYS_30);
+      expect(await act()).toHaveProperty("success");
+
+      vi.mocked(db.sessionReport.create).mockClear();
+      prepare("accepted", -DAYS_30 - 1);
+      expect(await act()).toEqual({ error: WINDOW_ERROR });
+      expect(db.sessionReport.create).not.toHaveBeenCalled();
     });
   });
 

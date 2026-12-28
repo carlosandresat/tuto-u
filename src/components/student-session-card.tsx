@@ -13,8 +13,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn, capitalizeMonth } from "@/lib/utils";
 import { formatAppClock, formatAppDate } from "@/lib/app-time";
-import { getSessionStatusLabel } from "@/lib/session-status";
+import { getDisplayStatus, getSessionStatusLabel } from "@/lib/session-status";
 
+import Link from "next/link";
 import {
   Calendar,
   Clock1,
@@ -40,6 +41,7 @@ export function StudentSessionCard({
   tutorFullname,
   tutorEmail,
   tutorWhatsapp,
+  courseId,
   sessionCourse,
   place,
   online,
@@ -56,6 +58,7 @@ export function StudentSessionCard({
   tutorWhatsapp: string | null;
   status: string;
   tutorFullname: string;
+  courseId: number;
   sessionCourse: string;
   place: string;
   online: boolean;
@@ -67,6 +70,7 @@ export function StudentSessionCard({
   rate: number | null;
 }) {
   const [statusState, setStatusState] = useState(status);
+  const displayStatus = getDisplayStatus(statusState, rawDateTime);
 
   return (
     <Card>
@@ -74,7 +78,9 @@ export function StudentSessionCard({
         <Badge
           className={cn(
             "bg-green-500 w-fit mb-2",
-            statusState === "accepted"
+            displayStatus === "unanswered"
+              ? "bg-muted text-muted-foreground hover:bg-muted"
+              : statusState === "accepted"
               ? "bg-green-500"
               : statusState === "requested"
               ? "bg-yellow-500"
@@ -83,7 +89,7 @@ export function StudentSessionCard({
               : ""
           )}
         >
-          {getSessionStatusLabel(statusState)}
+          {getSessionStatusLabel(displayStatus)}
         </Badge>
 
         <div className="flex items-center space-x-2">
@@ -215,6 +221,10 @@ export function StudentSessionCard({
           <div className="flex gap-2">
             <p>{rate}</p> <Star className="h-6 w-6 fill-yellow-200" />
           </div>
+        ) : displayStatus === "unanswered" ? (
+          <Button asChild className="w-full">
+            <Link href={`/request?course=${courseId}`}>Buscar otro tutor</Link>
+          </Button>
         ) : statusState === "requested" ? (
           <CancelDialog
             setState={setStatusState}

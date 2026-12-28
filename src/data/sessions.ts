@@ -1,8 +1,11 @@
 import { db } from "@/lib/db"
-import { addDays, addHours } from "date-fns";
+import { addHours } from "date-fns";
 import { auth } from "@/auth";
 import type { SessionCalendarEvent } from "@/lib/ics";
-import { RATING_PROMPT_DAYS } from "@/lib/booking-rules";
+import { getRatingWindowStart } from "@/lib/session-status";
+
+/** Horas que una sesión sigue en las tarjetas del inicio después de empezar. */
+const CARD_VISIBLE_HOURS = 60;
 
 
 export const getStudentSessions = async () => {
@@ -13,14 +16,14 @@ export const getStudentSessions = async () => {
     }
 
     const currentUserId = session.user.id;
-    const aDayAgo = addHours(new Date(), -60);
+    const cardsSince = addHours(new Date(), -CARD_VISIBLE_HOURS);
   try {
     
     const sessions = await db.individualSession.findMany({
       where: {
         studentId: currentUserId,
         sessionDateTime: {
-          gte: aDayAgo,
+          gte: cardsSince,
         },
       },
       include: {
@@ -53,6 +56,7 @@ export const getStudentSessions = async () => {
       tutorWhatsapp:  
       tutoringSession.status === "accepted" ? tutoringSession.tutor.whatsapp : null,
       status: tutoringSession.status,
+      courseId: tutoringSession.courseId,
       sessionCourse: tutoringSession.course.name,
       rawDateTime: tutoringSession.sessionDateTime,
       //dateString: capitalizeMonth(session.sessionDateTime.toLocaleDateString('es-ES', {day: '2-digit', month: 'short', year: 'numeric'})),
@@ -84,14 +88,14 @@ export const getTutorSessions = async () => {
         throw new Error("Unauthorized: no active session.");
     }
     const currentUserId = session.user.id;
-    const aDayAgo = addHours(new Date(), -60);
+    const cardsSince = addHours(new Date(), -CARD_VISIBLE_HOURS);
 
   try {
     const sessions = await db.individualSession.findMany({
       where: {
         tutorId: currentUserId,
         sessionDateTime: {
-          gte: aDayAgo,
+          gte: cardsSince,
         },
       },
       include: {
@@ -166,7 +170,7 @@ export const getRequestSummary = async (id: number) => {
       place: true,
       online: true,
       topic: true,
-      course: { select: { name: true } },
+      course: { select: { id: true, name: true } },
       tutor: { select: { firstname: true, lastname: true } },
     },
   });
@@ -239,9 +243,9 @@ export type PendingRating = {
 
 /**
  * Tutorías terminadas que el usuario todavía no califica, de la más reciente a
- * la más antigua. Cuenta las que terminaron en los últimos
- * `RATING_PROMPT_DAYS` días, como estudiante o como tutor. Un reporte guarda
- * una calificación de 0, así que una sesión reportada no aparece.
+ * la más antigua. Cuenta las que empezaron en los últimos `RATING_PROMPT_DAYS`
+ * días (el mismo plazo que aplican `rateSession` y `reportSession`), como estudiante o como
+ * tutor. Un reporte guarda una calificación de 0, así que una sesión reportada no aparece.
  */
 export const getPendingRatings = async (): Promise<PendingRating[]> => {
   const session = await auth();
@@ -254,7 +258,7 @@ export const getPendingRatings = async (): Promise<PendingRating[]> => {
   const rows = await db.individualSession.findMany({
     where: {
       status: "accepted",
-      sessionDateTime: { lt: now, gte: addDays(now, -RATING_PROMPT_DAYS) },
+      sessionDateTime: { lt: now, gte: getRatingWindowStart(now) },
       OR: [
         { studentId: currentUserId, studentRating: null },
         { tutorId: currentUserId, tutorRating: null },

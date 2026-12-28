@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/admin";
 import { APP_UTC_OFFSET_HOURS } from "@/lib/app-time";
 import {
+  getResponseCutoff,
   SESSION_STATS_LABELS,
   STORED_SESSION_STATUSES,
   type SessionStatsKey,
@@ -350,9 +351,9 @@ export const getAveragePricePerDuration = async (): Promise<
 const STORED_STATUS_ORDER = STORED_SESSION_STATUSES;
 
 /**
- * Claves de presentación: los cuatro estados almacenados, más "completed" (derivado,
- * ver abajo) y "other" — cajón de sastre para cualquier valor que aparezca en la base
- * y no esté en `STORED_STATUS_ORDER`. Quien consuma esto (Unit 5) debe contemplar
+ * Claves de presentación: los cuatro estados almacenados, más "unanswered" y
+ * "completed" (derivados, ver abajo) y "other" — cajón de sastre para cualquier
+ * valor que aparezca en la base y no esté en `STORED_STATUS_ORDER`. Quien consuma esto (Unit 5) debe contemplar
  * "other" si hace un switch exhaustivo sobre `status`.
  */
 export type SessionStatusKey = SessionStatsKey;
@@ -377,6 +378,10 @@ export type SessionsByStatusRow = {
  * `status = "completed"` devuelve siempre cero. Las dos categorías son disjuntas y
  * suman el total de aceptadas.
  *
+ * "unanswered" tampoco se guarda: es una solicitud que el tutor ya no puede responder
+ * (`getResponseCutoff`). "requested" son solo las que todavía admiten respuesta, y las
+ * dos suman el total de solicitudes guardadas.
+ *
  * `status` no tiene restricción a nivel de base de datos (es un `TEXT` sin `CHECK` ni
  * enum) y las filas se leen con un `groupBy` sin filtro, así que cualquier valor fuera
  * de los cuatro conocidos — de una edición manual, una migración futura, o datos
@@ -390,13 +395,16 @@ export const getSessionsByStatus = async (): Promise<SessionsByStatusRow[]> => {
   try {
     const now = new Date();
 
-    const [grouped, completed] = await Promise.all([
+    const [grouped, completed, pastDeadline] = await Promise.all([
       db.individualSession.groupBy({
         by: ["status"],
         _count: { _all: true },
       }),
       db.individualSession.count({
         where: { status: "accepted", sessionDateTime: { lt: now } },
+      }),
+      db.individualSession.count({
+        where: { status: "requested", sessionDateTime: { lte: getResponseCutoff(now) } },
       }),
     ]);
 
@@ -405,6 +413,13 @@ export const getSessionsByStatus = async (): Promise<SessionsByStatusRow[]> => {
     // Las dos consultas no son atómicas; el clamp evita un negativo si una sesión
     // cruza `now` justo entre ambas.
     const pendingAccepted = Math.max(0, accepted - completed);
+    const requested = counts.get("requested") ?? 0;
+    const unanswered = Math.min(requested, pastDeadline);
+
+    const storedRowCounts: Partial<Record<string, number>> = {
+      requested: requested - unanswered,
+      accepted: pendingAccepted,
+    };
 
     const known = new Set<string>(STORED_STATUS_ORDER);
     const other = grouped
@@ -416,11 +431,17 @@ export const getSessionsByStatus = async (): Promise<SessionsByStatusRow[]> => {
       rows.push({
         status,
         label: SESSION_STATS_LABELS[status],
-        sessions: status === "accepted" ? pendingAccepted : (counts.get(status) ?? 0),
+        sessions: storedRowCounts[status] ?? counts.get(status) ?? 0,
       });
-      // "completed" se intercala justo después de "accepted" para conservar el orden
-      // de presentación previo: Solicitadas, Aceptadas, Completadas, Rechazadas,
-      // Canceladas.
+      // Cada estado derivado va justo después del guardado del que sale: Solicitadas,
+      // Sin respuesta, Aceptadas, Completadas, Rechazadas, Canceladas.
+      if (status === "requested") {
+        rows.push({
+          status: "unanswered",
+          label: SESSION_STATS_LABELS.unanswered,
+          sessions: unanswered,
+        });
+      }
       if (status === "accepted") {
         rows.push({
           status: "completed",

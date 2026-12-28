@@ -13,7 +13,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn, capitalizeMonth } from "@/lib/utils";
 import { formatAppClock, formatAppDate } from "@/lib/app-time";
-import { getSessionStatusLabel } from "@/lib/session-status";
+import {
+  getDisplayStatus,
+  getSessionStatusLabel,
+  RESPONSE_DEADLINE_LABEL,
+} from "@/lib/session-status";
 
 import {
   Calendar,
@@ -34,7 +38,6 @@ import { AcceptDialog } from "@/components/accept-dialog";
 import { ReportSessionDialog } from "@/components/report-session-dialog";
 import { RateDialog } from "@/components/rate-dialog";
 import { useState } from "react";
-import { addHours } from "date-fns";
 
 export function TutorSessionCard({
   sessionId,
@@ -70,6 +73,7 @@ export function TutorSessionCard({
   rate: number | null;
 }) {
   const [statusState, setStatusState] = useState(status);
+  const displayStatus = getDisplayStatus(statusState, rawDateTime);
   const [rateState, setRateState] = useState<number | null>(rate);
 
   return (
@@ -78,7 +82,9 @@ export function TutorSessionCard({
         <Badge
           className={cn(
             "bg-green-500 w-fit mb-2",
-            statusState === "accepted"
+            displayStatus === "unanswered"
+              ? "bg-muted text-muted-foreground hover:bg-muted"
+              : statusState === "accepted"
               ? "bg-green-500"
               : statusState === "requested"
               ? "bg-yellow-500"
@@ -87,7 +93,7 @@ export function TutorSessionCard({
               : ""
           )}
         >
-          {getSessionStatusLabel(statusState)}
+          {getSessionStatusLabel(displayStatus)}
         </Badge>
 
         <div className="flex items-center space-x-2">
@@ -219,8 +225,7 @@ export function TutorSessionCard({
           <div className="flex gap-2">
             <p>{rateState}</p> <Star className="h-6 w-6 fill-yellow-200" />
           </div>
-        ) : statusState === "requested" &&
-          rawDateTime > addHours(new Date(), 1) ? ( //solo se puede aceptar 1 hora antes
+        ) : displayStatus === "requested" ? (
           <>
             <RejectDialog
               setState={setStatusState}
@@ -233,10 +238,10 @@ export function TutorSessionCard({
               place={place}
             />
           </>
-        ) : statusState === "requested" &&
-          rawDateTime < addHours(new Date(), 1) ? ( //solo se puede aceptar 1 hora antes
-          <p className="text-center text-destructive leading-4">
-            No respondiste a tiempo, vuelve a configurar tu perfil
+        ) : displayStatus === "unanswered" ? (
+          <p className="text-sm text-muted-foreground">
+            El plazo para responder terminó {RESPONSE_DEADLINE_LABEL} antes de la
+            tutoría. Si tus horarios cambiaron, actualízalos en tu perfil.
           </p>
         ) : statusState === "canceled" ? null : null}
       </CardFooter>
