@@ -4,6 +4,46 @@ import { db } from "@/lib/db";
 import { auth } from "@/auth";
 import { ACHIEVEMENT_IDS } from "@/lib/achievements";
 import { syncMentorAchievements } from "@/lib/mentors";
+import { hasEnded } from "@/lib/open-session-rules";
+import { WITHOUT_VALID_REPORT } from "@/lib/report-status";
+
+/**
+ * Tutorías que suman para los logros. Una reportada no suma, salvo que el reporte
+ * se declare infundado. Una abierta cuenta 1 cuando termina: para el estudiante, si su
+ * inscripción no tiene reporte; para el tutor, si queda al menos una inscripción sin
+ * reporte, sin importar cuántas haya.
+ */
+const countCompletedSessions = async (userId: string) => {
+  const now = new Date();
+  const individual = {
+    status: "accepted",
+    sessionDateTime: { lt: now },
+    reports: WITHOUT_VALID_REPORT,
+  };
+  const open = { status: "published", startsAt: { lt: now } };
+  const counted = { status: "joined", reports: WITHOUT_VALID_REPORT };
+  const select = { startsAt: true, duration: true };
+
+  const [asStudent, asTutor, joined, taught] = await Promise.all([
+    db.individualSession.count({ where: { studentId: userId, ...individual } }),
+    db.individualSession.count({ where: { tutorId: userId, ...individual } }),
+    db.openSession.findMany({
+      where: { ...open, participants: { some: { studentId: userId, ...counted } } },
+      select,
+    }),
+    db.openSession.findMany({
+      where: { ...open, tutorId: userId, participants: { some: counted } },
+      select,
+    }),
+  ]);
+
+  const countEnded = (sessions: { startsAt: Date; duration: number }[]) =>
+    sessions.filter(({ startsAt, duration }) => hasEnded(startsAt, duration, now)).length;
+  return {
+    completedStudentSessions: asStudent + countEnded(joined),
+    completedTutorSessions: asTutor + countEnded(taught),
+  };
+};
 
 export const getUserAchievements = async (userId: string) => {
   const session = await auth();
@@ -55,29 +95,11 @@ export const getAllAchievementsWithProgress = async () => {
 
   try {
     // …el cuerpo entero sin tocar…
-    // 1. Obtener conteo de sesiones completadas como estudiante
-    const completedStudentSessions = await db.individualSession.count({
-      where: {
-        studentId: userId,
-        status: "accepted",
-        sessionDateTime: {
-          lt: new Date(),
-        },
-      },
-    });
+    // 1. Obtener conteo de sesiones completadas como estudiante y como tutor
+    const { completedStudentSessions, completedTutorSessions } =
+      await countCompletedSessions(userId);
 
-    // 2. Obtener conteo de sesiones completadas como tutor
-    const completedTutorSessions = await db.individualSession.count({
-      where: {
-        tutorId: userId,
-        status: "accepted",
-        sessionDateTime: {
-          lt: new Date(),
-        },
-      },
-    });
-
-    // 2b. Otorgar los logros "Mentor <periodo>" de los periodos ya iniciados
+    // 2. Otorgar los logros "Mentor <periodo>" de los periodos ya iniciados
     // (sincronización perezosa, ver src/lib/mentors.ts)
     const currentUser = await db.user.findUnique({
       where: { id: userId },
