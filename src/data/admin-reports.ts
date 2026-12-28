@@ -17,6 +17,17 @@ type ReportParty = {
   retainedContact?: { fullname: string; email: string } | null;
 };
 
+const PARTY_SELECT = {
+  select: {
+    id: true,
+    firstname: true,
+    lastname: true,
+    email: true,
+    whatsapp: true,
+    retainedContact: RETAINED_CONTACT_SELECT,
+  },
+} as const;
+
 /** Una cuenta eliminada con un reporte reciente conserva un tiempo su contacto. */
 const partyIdentity = (party: ReportParty) =>
   party.retainedContact
@@ -25,6 +36,33 @@ const partyIdentity = (party: ReportParty) =>
         email: party.retainedContact.email,
       }
     : { fullname: `${party.firstname} ${party.lastname}`, email: party.email || "" };
+
+type ReportedSession<Party> = {
+  id: number;
+  sessionDateTime: Date;
+  topic: string;
+  status: string;
+  course: { name: string };
+  student: Party;
+  tutor: Party;
+};
+
+/** La tutoría reportada, venga de una individual o de una inscripción en una abierta. */
+const reportedSession = <Party>(report: {
+  session: ReportedSession<Party> | null;
+  openParticipant: {
+    student: Party;
+    openSession: Omit<ReportedSession<Party>, "sessionDateTime" | "student"> & { startsAt: Date };
+  } | null;
+}): ReportedSession<Party> => {
+  if (report.session) return report.session;
+  if (report.openParticipant) {
+    const { student, openSession } = report.openParticipant;
+    return { ...openSession, sessionDateTime: openSession.startsAt, student };
+  }
+  // Un CHECK de la base lo impide.
+  throw new Error("Report without a session.");
+};
 
 export const getReports = async () => {
   await requireAdmin();
@@ -45,6 +83,7 @@ export const getReports = async () => {
         },
         session: {
           select: {
+            id: true,
             sessionDateTime: true,
             topic: true,
             status: true,
@@ -53,24 +92,21 @@ export const getReports = async () => {
                 name: true,
               },
             },
-            student: {
+            student: PARTY_SELECT,
+            tutor: PARTY_SELECT,
+          },
+        },
+        openParticipant: {
+          select: {
+            student: PARTY_SELECT,
+            openSession: {
               select: {
                 id: true,
-                firstname: true,
-                lastname: true,
-                email: true,
-                whatsapp: true,
-                retainedContact: RETAINED_CONTACT_SELECT,
-              },
-            },
-            tutor: {
-              select: {
-                id: true,
-                firstname: true,
-                lastname: true,
-                email: true,
-                whatsapp: true,
-                retainedContact: RETAINED_CONTACT_SELECT,
+                startsAt: true,
+                topic: true,
+                status: true,
+                course: { select: { name: true } },
+                tutor: PARTY_SELECT,
               },
             },
           },
@@ -79,10 +115,9 @@ export const getReports = async () => {
     });
 
     return reports.map((report) => {
+      const session = reportedSession(report);
       const counterpart =
-        report.session.student.id === report.reporterId
-          ? report.session.tutor
-          : report.session.student;
+        session.student.id === report.reporterId ? session.tutor : session.student;
 
       const reporter = partyIdentity(report.reporter);
       const other = partyIdentity(counterpart);
@@ -97,11 +132,12 @@ export const getReports = async () => {
         counterpartFullname: other.fullname,
         counterpartEmail: other.email,
         counterpartWhatsapp: counterpart.whatsapp,
-        sessionId: report.sessionId,
-        sessionDateTime: report.session.sessionDateTime,
-        sessionTopic: report.session.topic,
-        sessionCourse: report.session.course.name,
-        sessionStatus: report.session.status,
+        isOpenSession: report.session === null,
+        sessionId: session.id,
+        sessionDateTime: session.sessionDateTime,
+        sessionTopic: session.topic,
+        sessionCourse: session.course.name,
+        sessionStatus: session.status,
       };
     });
   } catch (error) {

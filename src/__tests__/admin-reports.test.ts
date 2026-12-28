@@ -71,6 +71,7 @@ describe("data/admin-reports", () => {
             whatsapp: "0999999999",
           },
           session: {
+            id: 10,
             sessionDateTime: createdAt,
             topic: "Derivadas",
             status: "accepted",
@@ -106,6 +107,7 @@ describe("data/admin-reports", () => {
           counterpartFullname: "Luis Gómez",
           counterpartEmail: "luis@yachaytech.edu.ec",
           counterpartWhatsapp: "0988888888",
+          isOpenSession: false,
           sessionId: 10,
           sessionDateTime: createdAt,
           sessionTopic: "Derivadas",
@@ -157,6 +159,32 @@ describe("data/admin-reports", () => {
 
       expect(result[0].counterpartFullname).toBe("Ana Pérez");
       expect(result[0].counterpartEmail).toBe("ana@yachaytech.edu.ec");
+    });
+
+    it("debería mostrar el reporte de una inscripción en una tutoría abierta", async () => {
+      const startsAt = new Date("2027-02-20T15:00:00Z");
+      const ana = { id: "student1", firstname: "Ana", lastname: "Pérez", email: "ana@yachaytech.edu.ec", whatsapp: null };
+      const luis = { id: "tutor1", firstname: "Luis", lastname: "Gómez", email: "luis@yachaytech.edu.ec", whatsapp: null };
+      const openParticipant = {
+        student: ana,
+        openSession: { id: 5, startsAt, topic: "Límites", status: "published", course: { name: "Cálculo 1" }, tutor: luis },
+      };
+      const report = { description: "x", createdAt: startsAt, sessionId: null, session: null, openParticipant };
+      vi.mocked(db.sessionReport.findMany).mockResolvedValue([
+        { ...report, id: 4, reporterId: "student1", reporter: ana },
+        { ...report, id: 5, reporterId: "tutor1", reporter: luis },
+      ] as any);
+
+      const [byStudent, byTutor] = await getReports();
+
+      expect(byStudent).toMatchObject({
+        isOpenSession: true,
+        sessionId: 5,
+        sessionDateTime: startsAt,
+        sessionCourse: "Cálculo 1",
+        counterpartFullname: "Luis Gómez",
+      });
+      expect(byTutor.counterpartFullname).toBe("Ana Pérez");
     });
 
     it("debería mostrar el contacto conservado cuando la contraparte eliminó su cuenta", async () => {

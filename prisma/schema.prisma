@@ -65,6 +65,11 @@ model User {
   // también historial de la otra persona. Ver src/lib/account-deletion.ts.
   deletedAt       DateTime?                  @map("deleted_at")
   retainedContact DeletedAccountContact?
+  // Suspensión. Sin `suspendedUntil` dura hasta que un admin la levante; con una
+  // fecha pasada ya no cuenta. Se lee con src/lib/account-status.ts.
+  suspendedAt      DateTime?                 @map("suspended_at")
+  suspendedUntil   DateTime?                 @map("suspended_until")
+  suspensionReason String?                   @map("suspension_reason")
   description     String?
   whatsapp        String?
   accounts        Account[]
@@ -76,7 +81,11 @@ model User {
   studentSessions IndividualSession[]        @relation("StudentSession")
   tutorSessions   IndividualSession[]        @relation("TutorSession")
   userAchievements UserAchievement[]
-  reports         SessionReport[]
+  reports         SessionReport[]            @relation("SessionReporter")
+  resolvedReports SessionReport[]            @relation("SessionReportResolver")
+  openSessions       OpenSession[]            @relation("OpenSessionTutor")
+  openParticipations OpenSessionParticipant[] @relation("OpenSessionStudent")
+  openDismissals     OpenSessionDismissal[]
   // Rol de gestión. Los admins generales NO viven aquí (siguen en ADMIN_EMAILS,
   // ver src/lib/admin.ts); este campo solo distingue a quien gestiona mentores.
   role            UserRole                   @default(USER)
@@ -219,6 +228,7 @@ model Course {
   tutorCourses       TutorCourse[]
   individualSessions IndividualSession[]
   follows            CourseFollow[]
+  openSessions       OpenSession[]
 
   @@map("courses")
 }
@@ -284,6 +294,8 @@ model IndividualSession {
   // getSessionsByStatus en src/data/admin-stats.ts y getAllAchievementsWithProgress
   // en src/actions/achievements-data.ts).
   status          String
+  // Motivo opcional que escribió quien canceló una sesión aceptada.
+  cancelReason    String?  @map("cancel_reason")
   studentRating   Decimal?   @db.Decimal(2, 1) @map("student_rating") // Rating given by the student, range 0-5
   studentComment  String?  @map("student_comment") // Optional comment provided by the student
   tutorRating     Decimal?  @db.Decimal(2, 1) @map("tutort_rating") // Rating given by the tutor, range 0-5
@@ -297,6 +309,70 @@ model IndividualSession {
   course  Course @relation(fields: [courseId], references: [id])
 
   @@map("individual_sessions")
+}
+
+// Tutoría abierta: un tutor la publica y varios estudiantes se unen. Los límites
+// (cupo, plazos) viven en el código; la base solo exige lo que nunca cambia.
+model OpenSession {
+  id           Int       @id @default(autoincrement())
+  tutorId      String    @map("tutor_id")
+  courseId     Int       @map("course_id")
+  startsAt     DateTime  @map("starts_at")
+  duration     Int       @db.SmallInt // Minutos
+  price        Decimal   @db.Decimal(5, 2) // Por persona; puede ser 0
+  capacity     Int       @db.SmallInt
+  topic        String
+  online       Boolean
+  place        String?
+  // Solo se entrega a los inscritos.
+  meetingUrl   String?   @map("meeting_url")
+  // "published" | "canceled". Llena, cerrada y completada se calculan al leer.
+  status       String    @default("published")
+  canceledAt   DateTime? @map("canceled_at")
+  cancelReason String?   @map("cancel_reason")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  tutor        User                     @relation("OpenSessionTutor", fields: [tutorId], references: [id])
+  course       Course                   @relation(fields: [courseId], references: [id])
+  participants OpenSessionParticipant[]
+  dismissals   OpenSessionDismissal[]
+
+  @@index([tutorId, startsAt])
+  @@index([courseId, startsAt])
+  @@map("open_sessions")
+}
+
+// Inscripción en una tutoría abierta. Quien sale y vuelve reutiliza su fila.
+model OpenSessionParticipant {
+  id             Int       @id @default(autoincrement())
+  openSessionId  Int       @map("open_session_id")
+  studentId      String    @map("student_id")
+  status         String    @default("joined") // "joined" | "left"
+  joinedAt       DateTime  @default(now()) @map("joined_at")
+  leftAt         DateTime? @map("left_at")
+  studentRating  Decimal?  @map("student_rating") @db.Decimal(2, 1) // La nota que pone el estudiante
+  studentComment String?   @map("student_comment")
+  tutorRating    Decimal?  @map("tutor_rating") @db.Decimal(2, 1) // La nota que pone el tutor
+  tutorComment   String?   @map("tutor_comment")
+
+  openSession OpenSession     @relation(fields: [openSessionId], references: [id])
+  student     User            @relation("OpenSessionStudent", fields: [studentId], references: [id])
+  reports     SessionReport[]
+
+  @@unique([openSessionId, studentId])
+  @@index([studentId, joinedAt])
+  @@map("open_session_participants")
+}
+
+// Tutoría abierta que una persona cerró con ✕ en su inicio.
+model OpenSessionDismissal {
+  userId        String      @map("user_id")
+  openSessionId Int         @map("open_session_id")
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  openSession   OpenSession @relation(fields: [openSessionId], references: [id], onDelete: Cascade)
+
+  @@id([userId, openSessionId])
+  @@map("open_session_dismissals")
 }
 
 model Achievement {
@@ -328,14 +404,26 @@ model UserAchievement {
 
 model SessionReport {
   id           Int             @id @default(autoincrement())
-  sessionId    Int             @map("session_id")
+  // Un reporte es de una tutoría individual o de una inscripción en una abierta:
+  // un CHECK de la base exige exactamente una de las dos.
+  sessionId         Int?       @map("session_id")
+  openParticipantId Int?       @map("open_participant_id")
   reporterId   String          @map("reporter_id")
   description  String
   createdAt    DateTime        @default(now())
+  // "open" | "resolved" | "dismissed" (infundado). Ver src/lib/report-status.ts.
+  status       String          @default("open")
+  resolvedAt   DateTime?       @map("resolved_at")
+  resolvedById String?         @map("resolved_by_id")
+  // Notas de los administradores. Nunca se muestran a las partes.
+  adminNotes   String?         @map("admin_notes")
 
-  session      IndividualSession @relation(fields: [sessionId], references: [id])
-  reporter     User              @relation(fields: [reporterId], references: [id])
+  session         IndividualSession?      @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  openParticipant OpenSessionParticipant? @relation(fields: [openParticipantId], references: [id], onDelete: Restrict)
+  reporter     User              @relation("SessionReporter", fields: [reporterId], references: [id])
+  resolvedBy   User?             @relation("SessionReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
 
+  @@index([openParticipantId])
   @@map("session_reports")
 }
 
