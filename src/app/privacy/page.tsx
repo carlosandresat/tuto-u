@@ -52,6 +52,9 @@ const sections: LegalSection[] = [
             duración.
           </li>
           <li>
+            <strong>Materias que sigues:</strong> cuáles y desde cuándo. Solo las ves tú.
+          </li>
+          <li>
             <strong>Tutorías:</strong> curso, fecha y hora, duración, precio acordado, modalidad, lugar o enlace de
             la videollamada, tema, estado de la solicitud, calificaciones y comentarios que dejan las partes, y los
             reportes que se presenten sobre una sesión.

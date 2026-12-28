@@ -31,6 +31,7 @@ vi.mock("@/lib/db", () => {
     userPricingConfiguration: many(),
     tutorCourse: many(),
     tutorAvailability: many(),
+    courseFollow: many(),
     userAchievement: many(),
     mentorAssignment: many(),
     emailVerificationCode: many(),
@@ -217,6 +218,9 @@ describe("data/account-export - getAccountExport", () => {
       university: { name: "Yachay Tech" },
       tutor_pricing: [],
       tutorCourses: [],
+      courseFollows: [
+        { createdAt: new Date("2026-12-26T15:00:00Z"), course: { name: "Cálculo 1" } },
+      ],
       availabilities: [
         { dayOfWeek: 1, timeSlot: 4 }, // domingo 23:00 en Ecuador
         { dayOfWeek: 1, timeSlot: 3 }, // domingo 22:00
@@ -244,6 +248,9 @@ describe("data/account-export - getAccountExport", () => {
     const data = await getAccountExport();
 
     expect(data.cuenta.correo).toBe(ana.email);
+    expect(data.materiasQueSigues).toEqual([
+      { materia: "Cálculo 1", desde: new Date("2026-12-26T15:00:00Z") },
+    ]);
     expect(data.tutorias[0]).toMatchObject({
       tuPapel: "estudiante",
       otraPersona: "Luis Gómez",

@@ -2,16 +2,20 @@ import * as React from "react";
 import { Button } from "@/components/ui/button";
 import Image from "next/image";
 import Link from "next/link";
+import { FollowCourseButton } from "@/components/follow-course-button";
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from "@/components/ui/card";
 
 export function CourseCard({
   id,
   course,
   school,
+  isFollowing,
 }: {
   id: number;
   course: string;
   school: string;
+  /** Sin valor no hay botón «Seguir»: la portada es pública y no hay sesión. */
+  isFollowing?: boolean;
 }) {
   return (
     <Card className="flex flex-col items-center text-center h-full justify-between transition-all duration-300 hover:shadow-lg" key={course}>
@@ -40,6 +44,14 @@ export function CourseCard({
             Solicitar tutoría
           </Link>
         </Button>
+        {isFollowing !== undefined && (
+          <FollowCourseButton
+            courseId={id}
+            courseName={course}
+            isFollowing={isFollowing}
+            className="w-full"
+          />
+        )}
       </CardFooter>
     </Card>
   );

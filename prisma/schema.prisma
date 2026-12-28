@@ -71,6 +71,7 @@ model User {
   sessions        Session[]
   tutor_pricing   UserPricingConfiguration[]
   tutorCourses    TutorCourse[]
+  courseFollows   CourseFollow[]
   availabilities  TutorAvailability[]
   studentSessions IndividualSession[]        @relation("StudentSession")
   tutorSessions   IndividualSession[]        @relation("TutorSession")
@@ -217,8 +218,22 @@ model Course {
   school             School              @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   tutorCourses       TutorCourse[]
   individualSessions IndividualSession[]
+  follows            CourseFollow[]
 
   @@map("courses")
+}
+
+// Materia que una persona sigue. Solo la ve ella.
+model CourseFollow {
+  userId    String   @map("user_id")
+  courseId  Int      @map("course_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@id([userId, courseId])
+  @@index([courseId])
+  @@map("course_follows")
 }
 
 model University {

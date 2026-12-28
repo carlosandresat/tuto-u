@@ -15,6 +15,8 @@ interface Asignatura {
 
 interface CourseListWithFilterProps {
   asignaturas: Asignatura[];
+  /** Materias que sigue la persona. Solo con sesión: muestra «Seguir» en cada tarjeta. */
+  followedCourseIds?: number[];
 }
 
 const SCHOOLS = [
@@ -37,7 +39,7 @@ const normalizeText = (text: string) => {
     .replace(/[\u0300-\u036f]/g, "");
 };
 
-export function CourseListWithFilter({ asignaturas }: CourseListWithFilterProps) {
+export function CourseListWithFilter({ asignaturas, followedCourseIds }: CourseListWithFilterProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedSchool, setSelectedSchool] = useState<string>("all");
 
@@ -137,6 +139,7 @@ export function CourseListWithFilter({ asignaturas }: CourseListWithFilterProps)
               id={asignatura.id}
               course={asignatura.name}
               school={asignatura.school}
+              isFollowing={followedCourseIds?.includes(asignatura.id)}
               key={asignatura.id}
             />
           ))}

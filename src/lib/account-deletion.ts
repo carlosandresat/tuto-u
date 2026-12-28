@@ -148,6 +148,7 @@ export const eraseAccount = async (
       await tx.userPricingConfiguration.deleteMany({ where: { userId } });
       await tx.tutorCourse.deleteMany({ where: { tutorId: userId } });
       await tx.tutorAvailability.deleteMany({ where: { tutorId: userId } });
+      await tx.courseFollow.deleteMany({ where: { userId } });
       await tx.userAchievement.deleteMany({ where: { userId } });
       if (user.email) {
         // Tablas que identifican por correo, sin clave foránea.
