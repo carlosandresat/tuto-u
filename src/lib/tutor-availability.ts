@@ -39,20 +39,21 @@ function minutesUntilUndeclared(weekHours: Set<number>, start: Date): number {
 /**
  * Minutos seguidos que el tutor tiene declarados desde este instante UTC. Una
  * sesión cabe si su duración no los supera; 0 significa que ni siquiera el
- * inicio está declarado.
+ * inicio está declarado. Dentro de `withTutorScheduleLock`, pásale su `tx`.
  */
 export async function getDeclaredMinutes(
   tutorId: string,
-  sessionDateTimeUtc: Date | string
+  sessionDateTimeUtc: Date | string,
+  client: Pick<Prisma.TransactionClient, "tutorAvailability"> = db
 ): Promise<number> {
-  const availability = await db.tutorAvailability.findMany({
+  const availability = await client.tutorAvailability.findMany({
     where: { tutorId },
     select: { dayOfWeek: true, timeSlot: true },
   });
   return minutesUntilUndeclared(declaredWeekHours(availability), new Date(sessionDateTimeUtc));
 }
 
-/** Tiempo que una sesión aceptada ocupa al tutor: `[start, start + duration)`, en minutos. */
+/** Tiempo que una tutoría (individual aceptada o abierta publicada) ocupa al tutor: `[start, start + duration)`, en minutos. */
 export type BusyInterval = { start: Date; duration: number };
 
 /** ¿Una sesión de `durationMinutes` que empieza en `start` choca con alguno de `busy`? */
@@ -69,7 +70,7 @@ export function overlapsBusy(
   });
 }
 
-/** Minutos desde `start` hasta la próxima sesión aceptada; 0 si una ya lo ocupa. */
+/** Minutos desde `start` hasta la próxima tutoría de `busy`; 0 si una ya lo ocupa. */
 function minutesUntilBusy(start: Date, busy: BusyInterval[]): number {
   const s = start.getTime();
   const pending = busy
@@ -81,7 +82,7 @@ function minutesUntilBusy(start: Date, busy: BusyInterval[]): number {
 /**
  * Horas de inicio (instantes UTC, en punto) que un tutor puede recibir, cada
  * una con las duraciones de `durations` que caben enteras: dentro de lo
- * declarado y antes de la próxima sesión aceptada. Los inicios respetan el
+ * declarado y antes de la próxima tutoría que ocupa al tutor. Los inicios respetan el
  * horario que ofrece la app (FIRST_START_HOUR–LAST_START_HOUR en Ecuador) y la
  * anticipación mínima; si no cabe ninguna duración, el inicio no aparece.
  * `requestIndividualSession` repite estas comprobaciones al solicitar.
@@ -121,7 +122,7 @@ export function listFreeSlots({
 }
 
 /**
- * Sesiones aceptadas que pueden limitar los horarios que se ofrecen desde
+ * Tutorías que pueden limitar los horarios que se ofrecen desde
  * `now`. Mira un día más allá del último inicio posible: una sesión que empiece
  * justo después también recorta la duración de ese inicio.
  */
@@ -134,11 +135,12 @@ export function getBusyIntervalsForBooking(
 }
 
 /** `db` o el cliente de una transacción. */
-type SessionReader = Pick<Prisma.TransactionClient, "individualSession">;
+type SessionReader = Pick<Prisma.TransactionClient, "individualSession" | "openSession">;
 
 /**
- * Sesiones aceptadas de cada tutor que pueden ocuparlo entre `from` y `to`,
- * sin contar `ignoredSessionId`.
+ * Tutorías de cada tutor que pueden ocuparlo entre `from` y `to`: individuales
+ * aceptadas (sin contar `ignoredSessionId`) y abiertas publicadas. Una abierta
+ * ocupa la hora desde que se publica, aunque nadie se haya unido.
  */
 async function getBusyIntervals(
   tutorIds: string[],
@@ -147,27 +149,34 @@ async function getBusyIntervals(
   client: SessionReader = db,
   ignoredSessionId?: number
 ): Promise<Map<string, BusyInterval[]>> {
-  const rows = await client.individualSession.findMany({
+  const startsWithin = { gte: new Date(from.getTime() - BUSY_LOOKBACK_MS), lt: to };
+  // Una tras otra: dentro de una transacción comparten la misma conexión.
+  const individual = await client.individualSession.findMany({
     where: {
       tutorId: { in: tutorIds },
       status: "accepted",
       ...(ignoredSessionId === undefined ? {} : { id: { not: ignoredSessionId } }),
-      sessionDateTime: { gte: new Date(from.getTime() - BUSY_LOOKBACK_MS), lt: to },
+      sessionDateTime: startsWithin,
     },
     select: { tutorId: true, sessionDateTime: true, duration: true },
   });
+  const open = await client.openSession.findMany({
+    where: { tutorId: { in: tutorIds }, status: "published", startsAt: startsWithin },
+    select: { tutorId: true, startsAt: true, duration: true },
+  });
 
   const busy = new Map<string, BusyInterval[]>();
-  for (const row of rows) {
-    const list = busy.get(row.tutorId) ?? [];
-    list.push({ start: row.sessionDateTime, duration: row.duration });
-    busy.set(row.tutorId, list);
+  const add = (tutorId: string, interval: BusyInterval) =>
+    busy.set(tutorId, [...(busy.get(tutorId) ?? []), interval]);
+  for (const row of individual) {
+    add(row.tutorId, { start: row.sessionDateTime, duration: row.duration });
   }
+  for (const row of open) add(row.tutorId, { start: row.startsAt, duration: row.duration });
   return busy;
 }
 
 /**
- * ¿El tutor ya tiene una sesión aceptada que choca con esta? Si el resultado
+ * ¿El tutor ya tiene una tutoría (aceptada o abierta) que choca con esta? Si el resultado
  * decide una escritura, hay que llamarla dentro de `withTutorScheduleLock` y
  * pasarle su `tx`. Al aceptar, `ignoredSessionId` es la propia solicitud: si
  * otro envío ya la aceptó, no choca consigo misma.

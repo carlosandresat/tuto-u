@@ -22,6 +22,7 @@ vi.mock("@/lib/db", () => ({
     tutorCourse: { findFirst: vi.fn(), findMany: vi.fn() },
     tutorAvailability: { findMany: vi.fn() },
     individualSession: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn() },
+    openSession: { findMany: vi.fn() },
     $transaction: vi.fn(),
   },
 }));
@@ -170,6 +171,7 @@ describe("Server Actions - requestIndividualSession", () => {
     declare(...EVERY_HOUR);
     vi.mocked(db.individualSession.findFirst).mockResolvedValue(null);
     vi.mocked(db.individualSession.findMany).mockResolvedValue([]);
+    vi.mocked(db.openSession.findMany).mockResolvedValue([]);
     vi.mocked(db.individualSession.create).mockResolvedValue({ id: 42 } as any);
     vi.mocked(resolveSessionPrice).mockResolvedValue({ price: 5 } as any);
     vi.mocked(db.user.findUnique).mockResolvedValue(null);
@@ -499,6 +501,9 @@ describe("Server Actions - requestIndividualSession", () => {
         findMany: step("choque", []),
         create: step("crear", { id: 42 }),
       },
+      openSession: { findMany: vi.fn(async () => []) },
+      tutorCourse: db.tutorCourse,
+      tutorAvailability: db.tutorAvailability,
     };
     vi.mocked(db.$transaction).mockImplementation((async (fn: any) => {
       const result = await fn(tx);
@@ -717,6 +722,7 @@ describe("Server Actions - getCourseSlots", () => {
     vi.mocked(db.tutorCourse.findMany).mockResolvedValue([]);
     vi.mocked(db.course.findUnique).mockResolvedValue({ isLeveling: false } as any);
     vi.mocked(db.individualSession.findMany).mockResolvedValue([]);
+    vi.mocked(db.openSession.findMany).mockResolvedValue([]);
     vi.mocked(getActiveMentorIds).mockResolvedValue(new Set());
     vi.mocked(getTutorRatingSummaries).mockResolvedValue(new Map());
   });
