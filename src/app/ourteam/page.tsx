@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import Image from "next/image";
+import { Heart } from "lucide-react";
 import { PageContainer } from "@/components/page-container";
 import { Footer } from "@/components/footer";
 
@@ -172,46 +173,10 @@ export default function OurTeam() {
             Nuestros Partners
           </h2>
           <p className="scroll-m-20 text-muted-foreground max-w-3xl text-center mt-6">
-            Estamos orgullosos de colaborar con diversas organizaciones que
-            comparten nuestra visión de una educación colaborativa. Desde
-            instituciones académicas hasta grupos o asociaciones que mejoran
-            nuestras capacidades y amplían nuestro alcance
+            Estamos orgullosos de colaborar con grupos que comparten nuestra
+            visión de una educación colaborativa
           </p>
-          <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-4 gap-8 max-w-screen-xl mt-8 w-full">
-            <Card className="transition-all duration-300 hover:shadow-lg">
-              <CardContent className="flex flex-col items-center gap-4 p-4">
-                <Dialog>
-                  <DialogTrigger asChild>
-                    <div className="relative group hover:cursor-pointer">
-                      <Avatar className="w-48 h-48 transition duration-300 ease-in-out group-hover:blur-sm ">
-                        <AvatarImage
-                          alt="Team member 1"
-                          src="/images/yt.png"
-                          className="object-cover p-6"
-                        />
-                        <AvatarFallback>UIEYT</AvatarFallback>
-                      </Avatar>
-                      <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition duration-300 ease-in-out">
-                        <span className="text-xl font-semibold bg-background/20 p-2 rounded-full">
-                          Ver más...
-                        </span>
-                      </div>
-                    </div>
-                  </DialogTrigger>
-                  <DialogContent>
-                    <DialogHeader>
-                      <DialogTitle>Próximamente</DialogTitle>
-                      <DialogDescription></DialogDescription>
-                    </DialogHeader>
-                  </DialogContent>
-                </Dialog>
-                <div className="space-y-2 p-2">
-                  <h3 className="text-xl font-bold text-center">
-                    Universidad Yachay Tech
-                  </h3>
-                </div>
-              </CardContent>
-            </Card>
+          <div className="max-w-sm mt-8 w-full">
             <Card className="transition-all duration-300 hover:shadow-lg">
               <CardContent className="flex flex-col items-center gap-4 p-4">
                 <Dialog>
@@ -259,6 +224,8 @@ export default function OurTeam() {
             estudiantes que lo necesiten
           </p>
           <div className="flex flex-wrap justify-center gap-8 max-w-screen-xl mt-8 w-full items-start">
+            <OpenDonorSpot tier="Oro" borderClassName="border-yellow-500" />
+            <OpenDonorSpot tier="Plata" borderClassName="border-gray-500" />
             <div className="flex flex-col justify-center items-center">
               <Avatar className="w-24 h-24 border-8 border-yellow-700">
                 <AvatarImage
@@ -270,6 +237,7 @@ export default function OurTeam() {
               </Avatar>
               <div className="space-y-2 p-2">
                 <h3 className="text-xl font-bold text-center">Edwin Hurtado</h3>
+                <p className="text-sm text-muted-foreground text-center">Bronce</p>
               </div>
             </div>
           </div>
@@ -343,5 +311,22 @@ function TwitterIcon(props: any) {
     >
       <path d="M22 4s-.7 2.1-2 3.4c1.6 10-9.4 17.3-18 11.6 2.2.1 4.4-.6 6-2C3 15.5.5 9.6 3 5c2.2 2.6 5.6 4.1 9 4-.9-4.2 4-6.6 7-3.8 1.1 0 3-1.2 3-1.2z" />
     </svg>
+  );
+}
+
+/** Lugar libre en un nivel de donación: invita a ocuparlo, no representa a nadie. */
+function OpenDonorSpot({ tier, borderClassName }: { tier: string; borderClassName: string }) {
+  return (
+    <div className="flex flex-col justify-center items-center">
+      <div
+        className={`flex h-24 w-24 items-center justify-center rounded-full border-8 bg-muted ${borderClassName}`}
+      >
+        <Heart aria-hidden className="h-8 w-8 text-muted-foreground" />
+      </div>
+      <div className="space-y-2 p-2">
+        <h3 className="text-xl font-bold text-center text-muted-foreground">Tu nombre aquí</h3>
+        <p className="text-sm text-muted-foreground text-center">{tier}</p>
+      </div>
+    </div>
   );
 }
