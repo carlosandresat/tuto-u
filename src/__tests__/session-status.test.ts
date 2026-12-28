@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   getDisplayStatus,
+  getEndedCutoff,
   getRatingWindowStart,
   getResponseCutoff,
+  hasSessionEnded,
   isUnansweredRequest,
   SESSION_STATS_LABELS,
   STORED_SESSION_STATUSES,
@@ -76,6 +78,17 @@ describe("lib/session-status", () => {
       expect(getSessionStatusLabel("unanswered")).toBe("Sin respuesta");
       expect(isStoredSessionStatus("unanswered")).toBe(false);
     });
+  });
+
+  it.each([
+    ["un milisegundo antes del final", "2026-12-20T14:15:00.001Z", false],
+    ["justo al final", "2026-12-20T14:15:00.000Z", true],
+    ["después del final", "2026-12-19T14:00:00.000Z", true],
+  ])("una tutoría de 45 min %s: ¿terminó?", (_caso, start, ended) => {
+    const now = new Date("2026-12-20T15:00:00.000Z");
+    expect(hasSessionEnded(new Date(start), 45, now)).toBe(ended);
+    // El `where` del servidor es `sessionDateTime <= corte`.
+    expect(new Date(start) <= getEndedCutoff(45, now)).toBe(ended);
   });
 
   it("debería abrir el plazo para calificar exactamente 30 días", () => {

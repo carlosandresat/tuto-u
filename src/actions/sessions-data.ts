@@ -9,11 +9,18 @@ import {
   sessionResponseNotificationEmail,
   sessionCancelNotificationEmail,
 } from "@/lib/mail";
+import { notifyAdminsOfNewReport } from "@/lib/report-mail";
 import { hasAcceptedConflict } from "@/lib/tutor-availability";
 import { withTutorScheduleLock } from "@/lib/tutor-schedule-lock";
 import { buildSessionIcs, sessionIcsFilename } from "@/lib/ics";
 import { RATING_PROMPT_DAYS } from "@/lib/booking-rules";
-import { getRatingWindowStart, getResponseCutoff } from "@/lib/session-status";
+import {
+  getEndedCutoff,
+  getRatingWindowStart,
+  getResponseCutoff,
+  hasSessionEnded,
+} from "@/lib/session-status";
+import { CancelReasonSchema } from "@/schemas/cancel-session";
 import {
   AcceptInPersonSchema,
   AcceptOnlineSchema,
@@ -24,7 +31,7 @@ import {
 
 /**
  * Respuesta de las acciones del ciclo de vida de una sesión. No lanzan: el
- * diálogo muestra `error` en un toast y solo recarga con `success`.
+ * formulario muestra `error` y solo se cierra con `success`.
  */
 export type SessionActionResult = { success: string } | { error: string };
 
@@ -38,6 +45,15 @@ const CONFLICT_ERROR =
 const RATING_WINDOW_ERROR = `Solo puedes calificar o reportar una tutoría durante los ${RATING_PROMPT_DAYS} días siguientes.`;
 
 /**
+ * Las dos pantallas que muestran estas sesiones. Al llamar a `revalidatePath`, la
+ * respuesta de la acción ya trae actualizada la página que la persona tiene abierta.
+ */
+const revalidateSessionPages = () => {
+  revalidatePath("/home");
+  revalidatePath("/home/history");
+};
+
+/**
  * Cancelar. El estudiante puede cancelar una solicitud (`requested`) o una
  * sesión aceptada; el tutor, solo una aceptada. En ambos casos la sesión debe
  * ser futura. `rejected` y `canceled` son finales (D6). Una solicitud sin
@@ -47,9 +63,13 @@ const RATING_WINDOW_ERROR = `Solo puedes calificar o reportar una tutoría duran
  * La escritura es un `updateMany` condicionado al estado y a la fecha: si
  * otra pestaña cambió la sesión entre la lectura y la escritura, no se toca
  * ninguna fila y se devuelve un error.
+ *
+ * `reason` es opcional: se guarda y lo ve la otra persona, en su correo y en la
+ * tarjeta. No se guarda quién canceló.
  */
 export const cancelSession = async (
-  sessionId: number
+  sessionId: number,
+  reason?: string
 ): Promise<SessionActionResult> => {
   const session = await auth();
   if (!session?.user?.id) {
@@ -62,6 +82,12 @@ export const cancelSession = async (
     return { error: INVALID_SESSION_ERROR };
   }
   const id = parsedId.data;
+
+  const parsedReason = CancelReasonSchema.safeParse(reason);
+  if (!parsedReason.success) {
+    return { error: firstIssue(parsedReason.error) };
+  }
+  const cancelReason = parsedReason.data;
 
   try {
     const existingSession = await db.individualSession.findUnique({
@@ -91,7 +117,7 @@ export const cancelSession = async (
           : { tutorId: currentUserId, status: "accepted" }),
         sessionDateTime: { gt: new Date() },
       },
-      data: { status: "canceled" },
+      data: { status: "canceled", cancelReason },
     });
 
     if (count === 0) {
@@ -107,6 +133,7 @@ export const cancelSession = async (
       {
         courseName: existingSession.course.name,
         canceledBy: `${canceller.firstname} ${canceller.lastname}`,
+        reason: cancelReason,
       }
     );
     if (!mail.ok) {
@@ -120,7 +147,7 @@ export const cancelSession = async (
     return { error: "No se pudo cancelar la sesión. Inténtalo de nuevo." };
   }
 
-  revalidatePath("/home");
+  revalidateSessionPages();
   return { success: "La sesión fue cancelada." };
 };
 
@@ -273,7 +300,7 @@ const respondToSession = async (
     };
   }
 
-  revalidatePath("/home");
+  revalidateSessionPages();
   return {
     success:
       response === "accepted" ? "La sesión fue aceptada." : "La sesión fue rechazada.",
@@ -293,10 +320,14 @@ const firstIssue = (error: { issues: { message: string }[] }) =>
   error.issues[0]?.message ?? "Datos inválidos.";
 
 /**
- * Calificar. Solo una sesión aceptada que ya ocurrió, durante los
- * `RATING_PROMPT_DAYS` días siguientes, y una sola vez por parte (D6): la
- * condición `<rol>Rating: null` va en el mismo `updateMany`,
- * así que un doble envío o un reporte previo (nota 0) no la pisan.
+ * Calificar. Solo una sesión aceptada que ya terminó, durante los
+ * `RATING_PROMPT_DAYS` días siguientes a su inicio, y una sola vez por parte (D6):
+ * la condición `<rol>Rating: null` va en el mismo `updateMany`, así que un doble
+ * envío o un reporte simultáneo (nota 0) no la pisan. El inicio y la duración no
+ * cambian después de aceptar: el fin se puede calcular con la fila leída.
+ *
+ * Quien ya reportó no califica. Se comprueba aparte de la nota porque un reporte
+ * infundado la devuelve a `null`.
  *
  * El rol sale de la propia sesión, nunca del cliente.
  */
@@ -320,7 +351,14 @@ export const rateSession = async (
   try {
     const existingSession = await db.individualSession.findUnique({
       where: { id },
-      select: { studentId: true, tutorId: true, sessionDateTime: true },
+      select: {
+        studentId: true,
+        tutorId: true,
+        status: true,
+        sessionDateTime: true,
+        duration: true,
+        reports: { where: { reporterId: currentUserId }, select: { id: true }, take: 1 },
+      },
     });
 
     if (!existingSession) {
@@ -333,13 +371,20 @@ export const rateSession = async (
       return { error: "No tienes permiso para calificar esta sesión." };
     }
 
+    if (existingSession.reports.length > 0) {
+      return { error: "Reportaste esta tutoría, así que ya no puedes calificarla." };
+    }
+
     const now = new Date();
     const windowStart = getRatingWindowStart(now);
     const { count } = await db.individualSession.updateMany({
       where: {
         id,
         status: "accepted",
-        sessionDateTime: { lt: now, gte: windowStart },
+        sessionDateTime: {
+          lte: getEndedCutoff(existingSession.duration, now),
+          gte: windowStart,
+        },
         ...(isStudent
           ? { studentId: currentUserId, studentRating: null }
           : { tutorId: currentUserId, tutorRating: null }),
@@ -353,9 +398,13 @@ export const rateSession = async (
       if (existingSession.sessionDateTime < windowStart) {
         return { error: RATING_WINDOW_ERROR };
       }
-      return {
-        error: "Esta sesión ya fue calificada o todavía no se puede calificar.",
-      };
+      if (
+        existingSession.status === "accepted" &&
+        !hasSessionEnded(existingSession.sessionDateTime, existingSession.duration, now)
+      ) {
+        return { error: "Podrás calificar la tutoría cuando termine." };
+      }
+      return { error: "Esta sesión ya fue calificada o no se puede calificar." };
     }
   } catch (error) {
     console.error("Failed to rate the session:", error);
@@ -376,7 +425,7 @@ export const rateSession = async (
     console.error("Failed to grant the rating achievement:", error);
   }
 
-  revalidatePath("/home");
+  revalidateSessionPages();
   return { success: "¡Gracias por calificar la tutoría!" };
 };
 
@@ -384,12 +433,14 @@ export const rateSession = async (
 class ReportRejected extends Error {}
 
 /**
- * Reportar. Solo una sesión aceptada que ya ocurrió, en el mismo plazo que
- * calificar, una vez por parte y si
- * esa parte no la calificó: la condición `<rol>Rating: null` evita pisar la
- * nota. El reporte se guarda y la nota propia queda en 0 ("REPORTED SESSION"),
- * lo que además impide calificar después. Los reportes no cuentan en el
- * promedio público (D1, ver `src/data/ratings.ts`).
+ * Reportar. Solo una sesión aceptada que ya empezó, con el mismo plazo final que
+ * calificar y una vez por parte. A quien no había calificado se le pone un 0 con
+ * "REPORTED SESSION"; a quien sí, se le conservan la nota y el comentario. Una
+ * sesión reportada no cuenta en el promedio público, salvo que un admin declare
+ * infundado el reporte (D1, ver `src/data/ratings.ts`).
+ *
+ * La base no impide dos reportes de la misma persona, así que la transacción
+ * bloquea antes la fila de la sesión: un segundo envío espera y ya ve el primero.
  */
 export const reportSession = async (
   sessionId: number,
@@ -431,6 +482,8 @@ export const reportSession = async (
     const now = new Date();
     const windowStart = getRatingWindowStart(now);
     await db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT 1 FROM individual_sessions WHERE id = ${id} FOR UPDATE`;
+
       const previousReport = await tx.sessionReport.findFirst({
         where: { sessionId: id, reporterId: currentUserId },
         select: { id: true },
@@ -439,26 +492,30 @@ export const reportSession = async (
         throw new ReportRejected("Ya reportaste esta sesión.");
       }
 
-      const { count } = await tx.individualSession.updateMany({
+      const reportable: Prisma.IndividualSessionWhereInput = {
+        id,
+        status: "accepted",
+        sessionDateTime: { lt: now, gte: windowStart },
+        ...(isStudent ? { studentId: currentUserId } : { tutorId: currentUserId }),
+      };
+      if ((await tx.individualSession.count({ where: reportable })) === 0) {
+        throw new ReportRejected(
+          existingSession.sessionDateTime < windowStart
+            ? RATING_WINDOW_ERROR
+            : "Solo puedes reportar una tutoría aceptada que ya empezó."
+        );
+      }
+
+      // Con una nota ya puesta no toca ninguna fila, y así debe ser.
+      await tx.individualSession.updateMany({
         where: {
-          id,
-          status: "accepted",
-          sessionDateTime: { lt: now, gte: windowStart },
-          ...(isStudent
-            ? { studentId: currentUserId, studentRating: null }
-            : { tutorId: currentUserId, tutorRating: null }),
+          ...reportable,
+          ...(isStudent ? { studentRating: null } : { tutorRating: null }),
         },
         data: isStudent
           ? { studentRating: 0, studentComment: "REPORTED SESSION" }
           : { tutorRating: 0, tutorComment: "REPORTED SESSION" },
       });
-      if (count === 0) {
-        throw new ReportRejected(
-          existingSession.sessionDateTime < windowStart
-            ? RATING_WINDOW_ERROR
-            : "Solo puedes reportar una tutoría que ya ocurrió y que no has calificado."
-        );
-      }
 
       await tx.sessionReport.create({
         data: {
@@ -476,6 +533,14 @@ export const reportSession = async (
     return { error: "No se pudo reportar la sesión. Inténtalo de nuevo." };
   }
 
-  revalidatePath("/home");
+  const mail = await notifyAdminsOfNewReport();
+  if (!mail.ok) {
+    console.error("[sessions] No se pudo avisar el reporte a los administradores", {
+      sessionId: id,
+      error: mail.error,
+    });
+  }
+
+  revalidateSessionPages();
   return { success: "Recibimos tu reporte." };
 };

@@ -2,10 +2,17 @@ import { db } from "@/lib/db"
 import { addHours } from "date-fns";
 import { auth } from "@/auth";
 import type { SessionCalendarEvent } from "@/lib/ics";
-import { getRatingWindowStart } from "@/lib/session-status";
+import { getRatingWindowStart, hasSessionEnded } from "@/lib/session-status";
 
 /** Horas que una sesión sigue en las tarjetas del inicio después de empezar. */
 const CARD_VISIBLE_HOURS = 60;
+
+/** El reporte del usuario sobre la sesión, si lo hizo; el de la otra persona no se le muestra. */
+const ownReport = (userId: string) => ({
+  where: { reporterId: userId },
+  select: { id: true },
+  take: 1,
+});
 
 
 export const getStudentSessions = async () => {
@@ -26,7 +33,10 @@ export const getStudentSessions = async () => {
           gte: cardsSince,
         },
       },
+      // Sin orden fijo, Postgres mueve de sitio la tarjeta que se acaba de actualizar.
+      orderBy: { id: "asc" },
       include: {
+        reports: ownReport(currentUserId),
         tutor: {
           select: {
             firstname: true,
@@ -73,6 +83,9 @@ export const getStudentSessions = async () => {
         tutoringSession.studentRating !== null 
         ? Number(tutoringSession.studentRating) 
         : null,
+      reported: tutoringSession.reports.length > 0,
+      cancelReason:
+        tutoringSession.status === "canceled" ? tutoringSession.cancelReason : null,
     }));
   } catch (error) {
     console.error("Failed to fetch students sessions:", error);
@@ -98,7 +111,9 @@ export const getTutorSessions = async () => {
           gte: cardsSince,
         },
       },
+      orderBy: { id: "asc" },
       include: {
+        reports: ownReport(currentUserId),
         student: {
           select: {
             firstname: true,
@@ -139,6 +154,9 @@ export const getTutorSessions = async () => {
       price: Number(tutoringSession.price),
       topic: tutoringSession.topic,
       rate: tutoringSession.tutorRating !== null ? Number(tutoringSession.tutorRating) : null,
+      reported: tutoringSession.reports.length > 0,
+      cancelReason:
+        tutoringSession.status === "canceled" ? tutoringSession.cancelReason : null,
     }));
   } catch (error) {
     console.error("Failed to fetch tutor sessions:", error);
@@ -245,7 +263,7 @@ export type PendingRating = {
  * Tutorías terminadas que el usuario todavía no califica, de la más reciente a
  * la más antigua. Cuenta las que empezaron en los últimos `RATING_PROMPT_DAYS`
  * días (el mismo plazo que aplican `rateSession` y `reportSession`), como estudiante o como
- * tutor. Un reporte guarda una calificación de 0, así que una sesión reportada no aparece.
+ * tutor. Quien reportó ya no califica, aunque el reporte resulte infundado y su nota vuelva a `null`.
  */
 export const getPendingRatings = async (): Promise<PendingRating[]> => {
   const session = await auth();
@@ -263,6 +281,7 @@ export const getPendingRatings = async (): Promise<PendingRating[]> => {
         { studentId: currentUserId, studentRating: null },
         { tutorId: currentUserId, tutorRating: null },
       ],
+      reports: { none: { reporterId: currentUserId } },
     },
     orderBy: { sessionDateTime: "desc" },
     select: {
@@ -278,10 +297,7 @@ export const getPendingRatings = async (): Promise<PendingRating[]> => {
 
   // Solo las que ya terminaron: se pide calificar al final, no a mitad de la tutoría.
   return rows
-    .filter(
-      (row) =>
-        row.sessionDateTime.getTime() + row.duration * 60_000 <= now.getTime()
-    )
+    .filter((row) => hasSessionEnded(row.sessionDateTime, row.duration, now))
     .map((row) => {
       const isStudent = row.studentId === currentUserId;
       const other = isStudent ? row.tutor : row.student;
