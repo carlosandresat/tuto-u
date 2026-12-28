@@ -1,13 +1,16 @@
 import { db } from "@/lib/db";
 import { auth } from "@/auth";
+import { activeAccountWhere } from "@/lib/account-status";
 import { getActiveMentorIds } from "@/lib/mentors";
+import { WITHOUT_VALID_REPORT } from "@/lib/report-status";
 import type { Prisma } from "@/generated/prisma/client";
 
 const filterDate = new Date("2024-08-15");
 
 /**
  * Sesiones que cuentan para el promedio público: aceptadas, que ya
- * ocurrieron y sin ningún reporte (D1). Una nota en una sesión cancelada o
+ * ocurrieron y sin ningún reporte (D1), salvo los que un admin declaró
+ * infundados. Una nota en una sesión cancelada o
  * futura no es real, y un reporte deja la nota del reportante en 0, así que
  * ninguna de las dos debe mover el promedio.
  */
@@ -19,7 +22,7 @@ const countedSessionWhere = (
     : { tutorRating: { not: null } }),
   status: "accepted",
   sessionDateTime: { gte: filterDate, lt: new Date() },
-  reports: { none: {} },
+  reports: WITHOUT_VALID_REPORT,
 });
 
 export const getRatedTutors = async () => {
@@ -30,7 +33,7 @@ export const getRatedTutors = async () => {
   try {
     const ratedTutors = await db.user.findMany({
       where: {
-        deletedAt: null,
+        ...activeAccountWhere(),
         tutorSessions: {
           // Assuming `tutorSessions` is the relation name in the User model for sessions where the user is a tutor
           some: countedSessionWhere("studentRating"),
@@ -81,7 +84,7 @@ export const getRatedStudents = async () => {
   try {
     const ratedStudents = await db.user.findMany({
       where: {
-        deletedAt: null,
+        ...activeAccountWhere(),
         studentSessions: {
           // Assuming `tutorSessions` is the relation name in the User model for sessions where the user is a tutor
           some: countedSessionWhere("tutorRating"),

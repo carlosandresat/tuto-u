@@ -24,7 +24,8 @@ vi.mock("@/lib/mentors", () => ({ getActiveMentorIds: vi.fn() }));
 const expectCountedFilter = (where: any, ratingField: string) => {
   expect(where[ratingField]).toEqual({ not: null });
   expect(where.status).toBe("accepted");
-  expect(where.reports).toEqual({ none: {} });
+  // Un reporte infundado no quita la nota del promedio.
+  expect(where.reports).toEqual({ none: { status: { not: "dismissed" } } });
   expect(where.sessionDateTime.lt).toBeInstanceOf(Date);
   expect(where.sessionDateTime.lt.getTime()).toBeLessThanOrEqual(Date.now());
   expect(where.sessionDateTime.gte).toBeInstanceOf(Date);

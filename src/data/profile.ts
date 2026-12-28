@@ -1,5 +1,6 @@
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
+import { activeAccountWhere } from "@/lib/account-status";
 import { isActiveMentor } from "@/lib/mentors";
 import { getBusyIntervalsForBooking, listFreeSlots } from "@/lib/tutor-availability";
 import { getPublicTutorRating, getTutorRatingSummaries } from "@/data/ratings";
@@ -7,7 +8,7 @@ import { getPublicTutorRating, getTutorRatingSummaries } from "@/data/ratings";
 export const getUserProfile = async (username: string) => {
     try{
         const user = await db.user.findFirst ({
-            where: { username, deletedAt: null },
+            where: { username, ...activeAccountWhere() },
             include: {
                 tutorCourses: {
                     include: {
@@ -55,7 +56,7 @@ export const getUserProfile = async (username: string) => {
 export const getUserNameByUsername = async (username: string) => {
   try {
     const user = await db.user.findFirst({
-      where: { username, deletedAt: null },
+      where: { username, ...activeAccountWhere() },
       select: {
         firstname: true,
         lastname: true,
@@ -81,7 +82,7 @@ export const getTutorFormData = async (username: string) => {
 
   try {
     const user = await db.user.findFirst({
-      where: { username, deletedAt: null },
+      where: { username, ...activeAccountWhere() },
       include: {
         tutorCourses: {
           include: {
