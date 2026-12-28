@@ -8,6 +8,19 @@ import { db } from "@/lib/db";
 import { RESET_REQUESTED_MESSAGE, generatePasswordResetToken } from "@/lib/tokens";
 import { sendPasswordResetEmail } from "@/lib/mail";
 
+const PRODUCTION_ORIGIN = "https://tutou.app";
+
+/**
+ * Origen del enlace. En producción es fijo: el header `Host` lo manda quien hace
+ * la petición, y un enlace a otro dominio le entregaría el token. En desarrollo y
+ * en preview el dominio cambia, así que ahí sí se toma de la petición.
+ */
+const getLinkOrigin = async (): Promise<string> => {
+  if (process.env.VERCEL_ENV === "production") return PRODUCTION_ORIGIN;
+  const host = (await headers()).get("host");
+  return `${host?.includes("localhost") ? "http" : "https"}://${host}`;
+};
+
 export const reset = async (values: z.infer<typeof ResetSchema>) => {
   const validatedFields = ResetSchema.safeParse(values);
 
@@ -17,10 +30,7 @@ export const reset = async (values: z.infer<typeof ResetSchema>) => {
 
   const { email } = validatedFields.data;
 
-  const headersList = await headers();
-  const host = headersList.get("host");
-  const protocol = host?.includes("localhost") ? "http" : "https";
-  const domain = `${protocol}://${host}`;
+  const domain = await getLinkOrigin();
 
   // Todo lo que depende de si la cuenta existe (buscarla, emitir el token,
   // llamar a Resend) corre DESPUÉS de responder, con after(). Si se esperara

@@ -1,4 +1,4 @@
-import { vi, describe, it, expect, beforeEach } from "vitest";
+import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 
@@ -30,6 +30,7 @@ vi.mock("next/server", () => ({
   }),
 }));
 
+import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { sendPasswordResetEmail } from "@/lib/mail";
 import { reset } from "@/actions/reset";
@@ -65,8 +66,13 @@ describe("actions/reset", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     pendingAfter.length = 0;
+    vi.mocked(headers).mockResolvedValue(new Headers({ host: "tutou.app" }) as any);
     vi.mocked(sendPasswordResetEmail).mockResolvedValue({ ok: true });
     vi.mocked(db.passwordResetToken.updateMany).mockResolvedValue({ count: 1 });
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it("debería responder lo mismo cuando la cuenta existe y cuando no", async () => {
@@ -92,6 +98,22 @@ describe("actions/reset", () => {
     expect(db.user.findUnique).not.toHaveBeenCalled();
     expect(sendPasswordResetEmail).not.toHaveBeenCalled();
     expect(pendingAfter).toHaveLength(1);
+  });
+
+  it.each([
+    ["production", "malicioso.example", "https://tutou.app"],
+    ["preview", "tuto-u-rama.vercel.app", "https://tuto-u-rama.vercel.app"],
+    ["", "localhost:3000", "http://localhost:3000"],
+  ])("con VERCEL_ENV '%s' y Host %s el enlace debería ir a %s", async (env, host, origin) => {
+    vi.stubEnv("VERCEL_ENV", env);
+    vi.mocked(headers).mockResolvedValue(new Headers({ host }) as any);
+    vi.mocked(db.user.findUnique).mockResolvedValue({ id: "u1", firstname: "Ana" } as any);
+    vi.mocked(db.passwordResetToken.findFirst).mockResolvedValue(null);
+
+    await reset({ email: EMAIL });
+    await runAfter();
+
+    expect(vi.mocked(sendPasswordResetEmail).mock.calls[0][3]).toBe(origin);
   });
 
   it("debería enviar el enlace con el token nuevo y el dominio de la petición", async () => {
