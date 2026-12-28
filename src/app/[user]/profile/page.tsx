@@ -5,6 +5,7 @@ import { ArrowLeft, Calendar } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { getUserNameByUsername, getUserProfile } from "@/data/profile";
 import { ClientAvailabilitySchedule } from "@/components/client-time-badges";
@@ -12,6 +13,7 @@ import { PageContainer } from "@/components/page-container";
 import { MentorBadge } from "@/components/mentor-badge";
 import { ModalityBadge } from "@/components/modality-badge";
 import { TutorRating } from "@/components/session-request/tutor-summary";
+import { CALLBACK_URL_PARAM } from "@/routes";
 
 const durationTranslationMap: Record<string, string> = {
   "0.5h": "30 minutos",
@@ -57,6 +59,10 @@ export default async function Page({ params }: Props) {
   const session = await auth();
   const tutorData = await getUserProfile(resolvedParams.user);
   if (tutorData.error !== undefined) {
+    if (tutorData.requiresSession) {
+      const callbackUrl = encodeURIComponent(`/${resolvedParams.user}/profile`);
+      redirect(`/auth/login?${CALLBACK_URL_PARAM}=${callbackUrl}`);
+    }
     return (
       <PageContainer size="xl" clearNavbar={false} className="space-y-6 min-h-screen">
         <Button variant="link" asChild>

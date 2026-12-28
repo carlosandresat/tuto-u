@@ -5,7 +5,16 @@ import { isActiveMentor } from "@/lib/mentors";
 import { getBusyIntervalsForBooking, listFreeSlots } from "@/lib/tutor-availability";
 import { getPublicTutorRating, getTutorRatingSummaries } from "@/data/ratings";
 
+const NOT_FOUND_NAME = "Usuario no encontrado";
+
+/**
+ * Sin sesión solo se ve el perfil de quien da tutorías. A los demás se responde
+ * `requiresSession`, también si el usuario no existe: así la respuesta no
+ * revela quién tiene una cuenta.
+ */
 export const getUserProfile = async (username: string) => {
+    const session = await auth();
+    const isSignedIn = !!session?.user?.id;
     try{
         const user = await db.user.findFirst ({
             where: { username, ...activeAccountWhere() },
@@ -19,8 +28,11 @@ export const getUserProfile = async (username: string) => {
                 availabilities: true,
             },
         });
+        if (!isSignedIn && !user?.tutorCourses.length) {
+            return {error: "Inicia sesión para ver este perfil", requiresSession: true}
+        }
         if (!user) {
-            return {error: "No se encontró el usuario"}
+            return {error: "No se encontró el usuario", requiresSession: false}
         }
         // Ruta pública: solo se expone el booleano, nunca el correo, y de las
         // calificaciones solo el promedio y el conteo.
@@ -53,10 +65,16 @@ export const getUserProfile = async (username: string) => {
     }
 };
 
+/** Nombre para el título de la página, con la misma regla que `getUserProfile`. */
 export const getUserNameByUsername = async (username: string) => {
+  const session = await auth();
   try {
     const user = await db.user.findFirst({
-      where: { username, ...activeAccountWhere() },
+      where: {
+        username,
+        ...activeAccountWhere(),
+        ...(session?.user?.id ? {} : { tutorCourses: { some: {} } }),
+      },
       select: {
         firstname: true,
         lastname: true,
@@ -64,13 +82,13 @@ export const getUserNameByUsername = async (username: string) => {
     });
 
     if (!user) {
-      return "Usuario no encontrado";
+      return NOT_FOUND_NAME;
     }
 
     return `${user.firstname} ${user.lastname}`;
   } catch (error) {
     console.error("Failed to fetch user profile:", error);
-    return "Usuario no encontrado";
+    return NOT_FOUND_NAME;
   }
 };
 
