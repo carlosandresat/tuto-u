@@ -1,7 +1,7 @@
 /**
- * Archivo de calendario (.ics, RFC 5545) de una tutoría aceptada.
+ * Archivo de calendario (.ics, RFC 5545) de una tutoría aceptada o de una abierta.
  *
- * Archivo puro: lo usan el correo de aceptación (adjunto) y la ruta de
+ * Archivo puro: lo usan los correos (adjunto) y las rutas de
  * descarga de las tarjetas. Las horas van en UTC (sufijo Z), así que cada
  * calendario las muestra en el huso de quien lo abre sin que haya que
  * declarar zonas horarias.
@@ -10,17 +10,27 @@
 const APP_URL = "https://tutou.app/home";
 const MS_PER_MINUTE = 60 * 1000;
 
-export type SessionCalendarEvent = {
-  sessionId: number;
+type CalendarEventDetails = {
   start: Date;
   durationMinutes: number;
   courseName: string;
-  /** Nombre de la otra persona: el tutor para el estudiante y viceversa. */
-  withName: string;
   topic: string;
   online: boolean;
   place: string | null;
   meetingUrl: string | null;
+};
+
+export type SessionCalendarEvent = CalendarEventDetails & {
+  sessionId: number;
+  /** Nombre de la otra persona: el tutor para el estudiante y viceversa. */
+  withName: string;
+};
+
+export type OpenSessionCalendarEvent = CalendarEventDetails & {
+  /** Ver `openSessionIcsUid`: los ids de las abiertas y las individuales se repiten. */
+  uid: string;
+  /** Nombre del tutor, o `null` en el evento del propio tutor. */
+  withName: string | null;
 };
 
 /** 20261217T210000Z */
@@ -61,7 +71,16 @@ export function foldIcsLine(line: string): string {
   return parts.join("\r\n ");
 }
 
-export function buildSessionIcs(event: SessionCalendarEvent, now: Date = new Date()): string {
+/** Identificador del evento de una tutoría abierta. */
+export function openSessionIcsUid(openSessionId: number): string {
+  return `open-session-${openSessionId}@tutou.app`;
+}
+
+export function buildSessionIcs(
+  event: SessionCalendarEvent | OpenSessionCalendarEvent,
+  now: Date = new Date()
+): string {
+  const uid = "uid" in event ? event.uid : `session-${event.sessionId}@tutou.app`;
   const end = new Date(event.start.getTime() + event.durationMinutes * MS_PER_MINUTE);
   const location = event.online ? event.meetingUrl ?? "Online" : event.place ?? "";
   const description = [
@@ -71,7 +90,10 @@ export function buildSessionIcs(event: SessionCalendarEvent, now: Date = new Dat
   ]
     .filter(Boolean)
     .join("\n");
-  const summary = `Tutoría de ${event.courseName} con ${event.withName}`;
+  const summary =
+    event.withName === null
+      ? `Tutoría abierta de ${event.courseName}`
+      : `Tutoría de ${event.courseName} con ${event.withName}`;
 
   const alarm = (trigger: string) => [
     "BEGIN:VALARM",
@@ -88,7 +110,7 @@ export function buildSessionIcs(event: SessionCalendarEvent, now: Date = new Dat
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     "BEGIN:VEVENT",
-    `UID:session-${event.sessionId}@tutou.app`,
+    `UID:${uid}`,
     `DTSTAMP:${formatIcsDate(now)}`,
     `DTSTART:${formatIcsDate(event.start)}`,
     `DTEND:${formatIcsDate(end)}`,
@@ -109,4 +131,8 @@ export function buildSessionIcs(event: SessionCalendarEvent, now: Date = new Dat
 /** Nombre del archivo adjunto o descargado. */
 export function sessionIcsFilename(sessionId: number): string {
   return `tutoria-${sessionId}.ics`;
+}
+
+export function openSessionIcsFilename(openSessionId: number): string {
+  return `tutoria-abierta-${openSessionId}.ics`;
 }
