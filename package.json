@@ -81,21 +81,5 @@
     "typescript": "^5.9.3",
     "vite-tsconfig-paths": "^6.1.1",
     "vitest": "^4.1.7"
-  },
-  "pnpm": {
-    "overrides": {
-      "tar": "^7.5.11",
-      "minimatch": "^9.0.7",
-      "prismjs": "^1.30.0",
-      "@hono/node-server": "^1.19.13",
-      "postcss": "^8.5.15"
-    },
-    "onlyBuiltDependencies": [
-      "@prisma/engines",
-      "bcrypt",
-      "prisma",
-      "sharp",
-      "unrs-resolver"
-    ]
   }
 }

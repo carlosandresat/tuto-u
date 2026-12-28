@@ -258,46 +258,7 @@ export default function OurTeam() {
             ayudan a continuar nuestra misión y ampliar nuestros servicios a los
             estudiantes que lo necesiten
           </p>
-          <div className="grid grid-cols-2 md:grid-cols-4 2xl:grid-cols-6 gap-8 max-w-screen-xl mt-8 w-full items-start">
-            <div className="flex flex-col justify-center items-center">
-              <Avatar className="w-24 h-24 border-8 border-yellow-500">
-                <AvatarImage
-                  alt="Team member 1"
-                  src="/photos/placeholder.jpg"
-                  className="object-cover"
-                />
-                <AvatarFallback>PH</AvatarFallback>
-              </Avatar>
-              <div className="space-y-2 p-2">
-                <h3 className="text-xl font-bold text-center">Donante 1</h3>
-              </div>
-            </div>
-            <div className="flex flex-col justify-center items-center">
-              <Avatar className="w-24 h-24 border-8 border-gray-500">
-                <AvatarImage
-                  alt="Team member 1"
-                  src="/photos/placeholder.jpg"
-                  className="object-cover"
-                />
-                <AvatarFallback>PH</AvatarFallback>
-              </Avatar>
-              <div className="space-y-2 p-2">
-                <h3 className="text-xl font-bold text-center">Donante 2</h3>
-              </div>
-            </div>
-            <div className="flex flex-col justify-center items-center">
-              <Avatar className="w-24 h-24 border-8 border-gray-500">
-                <AvatarImage
-                  alt="Team member 1"
-                  src="/photos/placeholder.jpg"
-                  className="object-cover"
-                />
-                <AvatarFallback>PH</AvatarFallback>
-              </Avatar>
-              <div className="space-y-2 p-2">
-                <h3 className="text-xl font-bold text-center">Donante 3</h3>
-              </div>
-            </div>
+          <div className="flex flex-wrap justify-center gap-8 max-w-screen-xl mt-8 w-full items-start">
             <div className="flex flex-col justify-center items-center">
               <Avatar className="w-24 h-24 border-8 border-yellow-700">
                 <AvatarImage
@@ -305,36 +266,10 @@ export default function OurTeam() {
                   src={`${process.env.NEXT_PUBLIC_BLOB_STORAGE_URL}/profile-pictures/edwin.hurtado.jpg`}
                   className="object-cover"
                 />
-                <AvatarFallback>PH</AvatarFallback>
+                <AvatarFallback>EH</AvatarFallback>
               </Avatar>
               <div className="space-y-2 p-2">
                 <h3 className="text-xl font-bold text-center">Edwin Hurtado</h3>
-              </div>
-            </div>
-            <div className="flex flex-col justify-center items-center">
-              <Avatar className="w-24 h-24 border-8 border-yellow-700">
-                <AvatarImage
-                  alt="Team member 1"
-                  src="/photos/placeholder.jpg"
-                  className="object-cover"
-                />
-                <AvatarFallback>PH</AvatarFallback>
-              </Avatar>
-              <div className="space-y-2 p-2">
-                <h3 className="text-xl font-bold text-center">Donante 5</h3>
-              </div>
-            </div>
-            <div className="flex flex-col justify-center items-center">
-              <Avatar className="w-24 h-24 border-8 border-yellow-700">
-                <AvatarImage
-                  alt="Team member 1"
-                  src="/photos/placeholder.jpg"
-                  className="object-cover"
-                />
-                <AvatarFallback>PH</AvatarFallback>
-              </Avatar>
-              <div className="space-y-2 p-2">
-                <h3 className="text-xl font-bold text-center">Donante 6</h3>
               </div>
             </div>
           </div>
