@@ -46,6 +46,20 @@ export const DeleteAccountSchema = z.object({
     .min(1, "Ingresa tu contraseña para confirmar"),
 });
 
+/** bcrypt ignora en silencio lo que pase de 72 bytes; una tilde ocupa 2 y un emoji, 4. */
+const BCRYPT_MAX_BYTES = 72;
+
+/** Contraseña que se crea o se cambia. Al iniciar sesión no se limita: bastaría con no coincidir. */
+const NewPasswordFieldSchema = z
+  .string({
+    required_error: "Por favor ingresa una contraseña",
+  })
+  .min(8, "La contraseña debe contener mínimo 8 caracteres")
+  .max(64, "La contraseña debe contener máximo 64 caracteres")
+  .refine((password) => new TextEncoder().encode(password).length <= BCRYPT_MAX_BYTES, {
+    message: "La contraseña es demasiado larga: quita algunos emojis o letras con tilde",
+  });
+
 export const RegisterSchema = z.object({
   firstname: z
     .string({
@@ -71,12 +85,7 @@ export const RegisterSchema = z.object({
     .endsWith("@yachaytech.edu.ec", {
       message: "El correo debe terminar con @yachaytech.edu.ec",
     }),
-  password: z
-    .string({
-      required_error: "Por favor ingresa una contraseña",
-    })
-    .min(8, "La contraseña debe contener mínimo 8 caracteres")
-    .max(16, "La contraseña debe contener máximo 16 caracteres"),
+  password: NewPasswordFieldSchema,
   acceptTerms: AcceptTermsSchema.shape.acceptTerms,
 });
 
@@ -270,12 +279,7 @@ export const ResetSchema = z.object({
 });
 
 export const NewPasswordSchema = z.object({
-  password: z
-    .string({
-      required_error: "Por favor ingresa una contraseña",
-    })
-    .min(8, "La contraseña debe contener mínimo 8 caracteres")
-    .max(16, "La contraseña debe contener máximo 16 caracteres"),
+  password: NewPasswordFieldSchema,
 });
 
 export const VerificationCodeSchema = z.object({

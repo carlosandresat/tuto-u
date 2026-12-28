@@ -83,7 +83,7 @@ export const NewPasswordForm = () => {
                   />
                 </FormControl>
                 <FormDescription>
-                  Ingresa tu nueva contraseña (entre 8 y 16 caracteres)
+                  Ingresa tu nueva contraseña (entre 8 y 64 caracteres)
                 </FormDescription>
                 <FormMessage />
               </FormItem>
