@@ -13,7 +13,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn, capitalizeMonth } from "@/lib/utils";
 import { formatAppClock, formatAppDate } from "@/lib/app-time";
-import { getDisplayStatus, getSessionStatusLabel } from "@/lib/session-status";
+import {
+  getDisplayStatus,
+  getSessionStatusLabel,
+  hasSessionEnded,
+} from "@/lib/session-status";
 
 import Link from "next/link";
 import {
@@ -26,13 +30,11 @@ import {
   Hourglass,
   Banknote,
   Mail,
-  Star,
+  MessageSquare,
   Phone,
 } from "lucide-react";
 import { CancelDialog } from "./cancel-dialog";
-import { RateDialog } from "@/components/rate-dialog";
-import { useState } from "react";
-import { ReportSessionDialog } from "@/components/report-session-dialog";
+import { SessionFeedback } from "@/components/session-feedback";
 
 export function StudentSessionCard({
   sessionId,
@@ -51,6 +53,8 @@ export function StudentSessionCard({
   price,
   rawDateTime,
   rate,
+  reported,
+  cancelReason,
 }: {
   sessionId: number;
   tutorInitials: string;
@@ -68,9 +72,10 @@ export function StudentSessionCard({
   topic: string;
   rawDateTime: Date;
   rate: number | null;
+  reported: boolean;
+  cancelReason: string | null;
 }) {
-  const [statusState, setStatusState] = useState(status);
-  const displayStatus = getDisplayStatus(statusState, rawDateTime);
+  const displayStatus = getDisplayStatus(status, rawDateTime);
 
   return (
     <Card>
@@ -80,11 +85,11 @@ export function StudentSessionCard({
             "bg-green-500 w-fit mb-2",
             displayStatus === "unanswered"
               ? "bg-muted text-muted-foreground hover:bg-muted"
-              : statusState === "accepted"
+              : status === "accepted"
               ? "bg-green-500"
-              : statusState === "requested"
+              : status === "requested"
               ? "bg-yellow-500"
-              : statusState === "canceled" || statusState === "rejected"
+              : status === "canceled" || status === "rejected"
               ? "bg-destructive dark:text-foreground hover:dark:text-background"
               : ""
           )}
@@ -141,7 +146,7 @@ export function StudentSessionCard({
             </a>
           </div>
         )}
-        {statusState === "accepted" && rawDateTime > new Date() && (
+        {status === "accepted" && rawDateTime > new Date() && (
           <div className="flex space-x-2">
             <CalendarPlus />
             <a
@@ -157,6 +162,14 @@ export function StudentSessionCard({
           <LibraryBig />
           <p>{topic}</p>
         </div>
+        {cancelReason && (
+          <div className="flex space-x-2">
+            <MessageSquare className="shrink-0" />
+            <p className="min-w-0 whitespace-pre-line [overflow-wrap:anywhere]">
+              Motivo de la cancelación: {cancelReason}
+            </p>
+          </div>
+        )}
         <div className="flex space-x-2">
           <Hourglass />
           <p>{duration === 30 ? "30 min" : `${duration / 60}h`.replace(".0", "")}</p>
@@ -194,43 +207,23 @@ export function StudentSessionCard({
         </div>
       </CardContent>
       <CardFooter className="flex justify-between items-center space-x-2">
-        {statusState === "accepted" && rawDateTime > new Date() ? (
-          <>
-            <CancelDialog
-            setState={setStatusState}
+        {status === "accepted" && rawDateTime > new Date() ? (
+          <CancelDialog sessionId={sessionId} />
+        ) : status === "accepted" ? (
+          <SessionFeedback
             sessionId={sessionId}
+            role="student"
+            rate={rate}
+            reported={reported}
+            ended={hasSessionEnded(rawDateTime, duration)}
           />
-          </>
-        ) : statusState === "accepted" &&
-          rawDateTime < new Date() &&
-          rate === null ? (
-          <>
-            <ReportSessionDialog
-              buttonText="Reportar"
-              sessionId={sessionId}
-            />
-            <RateDialog
-              buttonText="Calificar"
-              role="student"
-              sessionId={sessionId}
-            ></RateDialog>
-          </>
-        ) : statusState === "accepted" &&
-          rawDateTime < new Date() &&
-          rate !== null ? (
-          <div className="flex gap-2">
-            <p>{rate}</p> <Star className="h-6 w-6 fill-yellow-200" />
-          </div>
         ) : displayStatus === "unanswered" ? (
           <Button asChild className="w-full">
             <Link href={`/request?course=${courseId}`}>Buscar otro tutor</Link>
           </Button>
-        ) : statusState === "requested" ? (
-          <CancelDialog
-            setState={setStatusState}
-            sessionId={sessionId}
-          />
-        ) : statusState === "canceled" ? null : null}
+        ) : status === "requested" ? (
+          <CancelDialog sessionId={sessionId} />
+        ) : null}
       </CardFooter>
     </Card>
   );

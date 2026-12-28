@@ -17,22 +17,26 @@ import { cn } from "@/lib/utils";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { z } from "zod";
 import { rateSession } from "@/actions/sessions-data";
 import { StarHalf, Star } from "lucide-react";
 
 import { RateSessionSchema } from "@/schemas";
 import { FormError } from "@/components/form-error";
+import { useSessionAction } from "@/components/use-session-action";
 
 export function RateForm({
   role,
   sessionId,
+  onSuccess,
 }: {
   role: string;
   sessionId: number;
+  /** La nota se guardó y la lista ya está actualizada. */
+  onSuccess?: () => void;
 }) {
-  const [isPending, startTransition] = useTransition();
+  const { isPending, run } = useSessionAction();
   const [error, setError] = useState<string | undefined>();
 
   const form = useForm<z.infer<typeof RateSessionSchema>>({
@@ -43,14 +47,10 @@ export function RateForm({
   });
 
   function onSubmit(data: z.infer<typeof RateSessionSchema>) {
-    startTransition(async () => {
-      setError(undefined);
-      const res = await rateSession(sessionId, data.rate, data.comment);
-      if ("error" in res) {
-        setError(res.error);
-        return;
-      }
-      window.location.reload();
+    setError(undefined);
+    run(() => rateSession(sessionId, data.rate, data.comment), {
+      onSuccess: () => onSuccess?.(),
+      onError: setError,
     });
   }
 

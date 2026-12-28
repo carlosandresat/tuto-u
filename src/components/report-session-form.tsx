@@ -15,19 +15,23 @@ import { Textarea } from "@/components/ui/textarea";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { z } from "zod";
 import { reportSession } from "@/actions/sessions-data";
 
 import { SessionReportSchema } from "@/schemas";
 import { FormError } from "@/components/form-error";
+import { useSessionAction } from "@/components/use-session-action";
 
 export function ReportSessionForm({
   sessionId,
+  onSuccess,
 }: {
   sessionId: number;
+  /** El reporte se guardó y la lista ya está actualizada. */
+  onSuccess?: () => void;
 }) {
-  const [isPending, startTransition] = useTransition();
+  const { isPending, run } = useSessionAction();
   const [error, setError] = useState<string | undefined>();
 
   const form = useForm<z.infer<typeof SessionReportSchema>>({
@@ -35,14 +39,10 @@ export function ReportSessionForm({
   });
 
   function onSubmit(data: z.infer<typeof SessionReportSchema>) {
-    startTransition(async () => {
-      setError(undefined);
-      const res = await reportSession(sessionId, data.description);
-      if ("error" in res) {
-        setError(res.error);
-        return;
-      }
-      window.location.reload();
+    setError(undefined);
+    run(() => reportSession(sessionId, data.description), {
+      onSuccess: () => onSuccess?.(),
+      onError: setError,
     });
   }
 
@@ -64,7 +64,8 @@ export function ReportSessionForm({
               </FormControl>
               <FormDescription>
                 Lamentamos que hayas tenido una mala experiencia. Por favor
-                coméntanos tu inconveniente durante la tutoría
+                coméntanos tu inconveniente durante la tutoría. Después de
+                reportarla ya no podrás calificarla.
               </FormDescription>
               <FormMessage />
             </FormItem>

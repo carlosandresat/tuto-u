@@ -1,3 +1,6 @@
+"use client";
+
+import { useState } from "react";
 import {
   Dialog,
   DialogTrigger,
@@ -17,16 +20,18 @@ export function RateDialog({
   role: string;
   sessionId: number;
 }) {
+  const [open, setOpen] = useState(false);
+
   return (
-    <Dialog>
+    <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button>{buttonText}</Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>Califica la tutoría</DialogTitle>
         </DialogHeader>
-        <RateForm role={role} sessionId={sessionId} />
+        <RateForm role={role} sessionId={sessionId} onSuccess={() => setOpen(false)} />
       </DialogContent>
     </Dialog>
   );
