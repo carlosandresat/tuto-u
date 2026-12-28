@@ -18,6 +18,7 @@ vi.mock("@/lib/db", () => ({
 import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
 import authConfig from "@/auth.config";
+import { ACCOUNT_SUSPENDED_CODE } from "@/lib/account-status";
 import {
   LOGIN_BLOCKED_CODE,
   LOGIN_LIMITS,
@@ -168,5 +169,28 @@ describe("authorize - POST directo a la API de autenticación", () => {
 
     expect(await authorize("password123")).toEqual(user);
     expect(db.loginThrottle.deleteMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("debería rechazar una cuenta suspendida y decirlo solo con la contraseña correcta", async () => {
+    respondWith(() => 1);
+    const user = {
+      id: "u1",
+      email: EMAIL,
+      password: await bcrypt.hash("password123", 4),
+      emailVerified: new Date(),
+      suspendedAt: new Date(Date.now() - 60_000),
+      suspendedUntil: null as Date | null,
+      suspensionReason: "MOTIVO-PRIVADO",
+    };
+    vi.mocked(db.user.findUnique).mockResolvedValue(user as any);
+
+    expect(await authorize("incorrecta")).toBeNull();
+    const error: any = await authorize("password123").catch((e: unknown) => e);
+    expect(error.code).toBe(ACCOUNT_SUSPENDED_CODE);
+    expect(JSON.stringify([error, error.message])).not.toContain("MOTIVO-PRIVADO");
+
+    // Al vencer, entra sin que nadie haga nada.
+    user.suspendedUntil = new Date(Date.now() - 1_000);
+    expect(await authorize("password123")).toEqual(user);
   });
 });

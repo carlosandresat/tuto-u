@@ -9,8 +9,14 @@ import type { Prisma } from "@/generated/prisma/client";
 export type SuspensionFields = { suspendedAt: Date | null; suspendedUntil: Date | null };
 
 export const isSuspended = (user: SuspensionFields, now: Date = new Date()): boolean =>
-  user.suspendedAt !== null &&
-  (user.suspendedUntil === null || user.suspendedUntil.getTime() > now.getTime());
+  !!user.suspendedAt &&
+  (!user.suspendedUntil || user.suspendedUntil.getTime() > now.getTime());
+
+/**
+ * `code` del CredentialsSignin que lanza authorize() con la contraseña correcta de
+ * una cuenta suspendida. Auth.js puede ponerlo en la URL: nunca le agregues el motivo.
+ */
+export const ACCOUNT_SUSPENDED_CODE = "account_suspended";
 
 /** El mismo criterio para un `where`. Úsalo donde se muestre o se ofrezca a alguien. */
 export const activeAccountWhere = (now: Date = new Date()) =>
