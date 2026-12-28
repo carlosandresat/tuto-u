@@ -15,6 +15,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { getTermsStatus } from "@/data/terms";
+import { TERMS_CHANGES } from "@/lib/legal";
 import { ACCOUNT_ROUTE, CALLBACK_URL_PARAM, safeCallbackUrl } from "@/routes";
 
 export const metadata: Metadata = {
@@ -50,7 +51,17 @@ export default async function AcceptTermsPage({
             te lo volveremos a pedir si hay cambios importantes.
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-6">
+          {status === "outdated" && (
+            <div className="space-y-2 text-sm">
+              <h2 className="font-semibold">Qué cambió</h2>
+              <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
+                {TERMS_CHANGES.map((change) => (
+                  <li key={change}>{change}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           <AcceptTermsForm callbackUrl={callbackUrl} />
         </CardContent>
         <CardFooter className="flex-col items-start gap-4 border-t pt-6 text-sm text-muted-foreground">

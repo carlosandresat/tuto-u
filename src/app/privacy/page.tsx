@@ -7,6 +7,7 @@ import {
   PRIVACY_LAST_UPDATED,
 } from "@/lib/legal";
 import { REPORT_CONTACT_RETENTION_DAYS } from "@/lib/account-deletion";
+import { MAX_CAPACITY } from "@/lib/open-session-rules";
 import { ACCOUNT_ROUTE } from "@/routes";
 
 export const metadata: Metadata = {
@@ -56,8 +57,19 @@ const sections: LegalSection[] = [
           </li>
           <li>
             <strong>Tutorías:</strong> curso, fecha y hora, duración, precio acordado, modalidad, lugar o enlace de
-            la videollamada, tema, estado de la solicitud, calificaciones y comentarios que dejan las partes, y los
-            reportes que se presenten sobre una sesión.
+            la videollamada, tema, estado de la solicitud, el motivo si alguien escribe uno al cancelar, y las
+            calificaciones y comentarios que dejan las partes.
+          </li>
+          <li>
+            <strong>Tutorías abiertas:</strong> esos mismos datos, el cupo, quién se unió o salió y cuándo, y las que
+            ocultas en tu inicio.
+          </li>
+          <li>
+            <strong>Reportes:</strong> quién reportó y sobre qué tutoría, lo que escribió, si el reporte se consideró
+            válido o infundado, qué administrador lo cerró y cuándo, y sus notas internas.
+          </li>
+          <li>
+            <strong>Suspensiones:</strong> si suspendemos tu cuenta, desde cuándo, hasta cuándo y por qué motivo.
           </li>
           <li>
             <strong>Mentorías y logros:</strong> si eres designado mentor en un periodo académico (lo hacemos con tu
@@ -92,8 +104,16 @@ const sections: LegalSection[] = [
           Gestionar las solicitudes de tutoría y avisarte por correo de cada cambio, incluidas invitaciones de
           calendario.
         </li>
+        <li>
+          Gestionar las tutorías abiertas. Te escribimos cuando te unes a una, con el evento para tu calendario, y si
+          el tutor la cancela. Al tutor no le escribimos cada vez que alguien se une o sale: lo ve en su inicio.
+        </li>
         <li>Calcular las calificaciones promedio de los tutores y otorgar logros.</li>
-        <li>Revisar los reportes y mantener un espacio seguro y respetuoso.</li>
+        <li>
+          Revisar los reportes, suspender cuentas cuando haga falta y mantener un espacio seguro y respetuoso. Los
+          administradores reciben un correo cuando llega un reporte, sin nombres ni detalles, y quien reportó recibe
+          otro cuando lo cerramos, sin el resultado.
+        </li>
         <li>Gestionar el programa de mentores por periodo académico.</li>
         <li>Prevenir fraudes y abusos, y mantener la seguridad de la plataforma.</li>
         <li>
@@ -136,19 +156,51 @@ const sections: LegalSection[] = [
       <ul>
         <li>
           <strong>Cualquier persona, sin iniciar sesión,</strong> puede ver el perfil público de un tutor: nombre,
-          foto, descripción, cursos, tarifas, horarios, modalidad, calificación promedio e insignia de mentor.
+          foto, descripción, cursos, tarifas, horarios, modalidad, calificación promedio, cantidad de calificaciones e
+          insignia de mentor. Si no das ningún curso, tu perfil solo se ve con sesión iniciada.
         </li>
         <li>
           <strong>Los usuarios con sesión iniciada</strong> ven los nombres, fotos y datos de perfil de tutores y
-          estudiantes dentro de la plataforma.
+          estudiantes dentro de la plataforma. De una tutoría abierta ven el tutor, el curso, el tema, la fecha, el
+          precio, el lugar y cuántos cupos quedan. El enlace de la videollamada solo lo ven el tutor y los inscritos.
         </li>
         <li>
-          <strong>Tu correo y tu WhatsApp nunca son públicos.</strong> Solo los ve la otra persona de una tutoría
-          que fue <strong>aceptada</strong>, para que puedan coordinarse.
+          <strong>Tu correo y tu WhatsApp nunca son públicos.</strong> Se comparten para que puedan coordinarse:
+          <ul>
+            <li>
+              En una tutoría individual, los ve la otra persona solo cuando la solicitud fue{" "}
+              <strong>aceptada</strong>.
+            </li>
+            <li>
+              En una tutoría abierta, se comparten <strong>al instante</strong> cuando alguien se une, sin que nadie
+              lo apruebe. El inscrito ve los del tutor y el tutor ve los de cada inscrito. Si publicas una, los verán
+              todas las personas que se unan, hasta {MAX_CAPACITY} a la vez.
+            </li>
+            <li>La plataforma deja de mostrarlos si sales de la tutoría abierta o si la tutoría se cancela.</li>
+          </ul>
+        </li>
+        <li>
+          <strong>Quién se unió a una tutoría abierta</strong> solo lo ve el tutor; si hay un reporte, los
+          administradores ven a sus dos partes. Los demás estudiantes, también los inscritos, ven cuántos cupos quedan,
+          pero no quiénes son los otros. Si sales, el tutor ve que saliste.
+        </li>
+        <li>
+          <strong>El motivo de una cancelación</strong> lo recibe por correo y lo ve en la plataforma la otra persona
+          de la tutoría. En una abierta, todos los inscritos.
         </li>
         <li>
           <strong>Los administradores de Tuto-U</strong> pueden ver los datos de contacto de las partes de una sesión
-          reportada, solo para revisar el reporte.
+          reportada, para revisar el reporte, y buscar cuentas por nombre o correo para gestionar suspensiones. Las
+          notas internas y el resultado de un reporte solo los ven ellos. La plataforma no le avisa a la otra persona
+          que la reportaron ni quién lo hizo.
+        </li>
+        <li>
+          <strong>Quienes gestionan el programa de mentores</strong> ven el nombre y el correo de los mentores
+          designados.
+        </li>
+        <li>
+          <strong>El motivo de una suspensión</strong> lo ven los administradores y la persona suspendida, cuando
+          intenta iniciar sesión.
         </li>
         <li>Los comentarios que dejas al calificar una sesión no se muestran en los perfiles.</li>
       </ul>
@@ -199,14 +251,24 @@ const sections: LegalSection[] = [
         </li>
         <li>La sesión en tu navegador vence tras 7 días sin uso.</li>
         <li>
-          Si eliminas tu cuenta, borramos o anonimizamos tus datos en ese momento. Conservamos, sin tu nombre, las
-          tutorías que también forman parte del historial de la otra persona, con las calificaciones que diste, y el
-          texto de los reportes.
+          Si levantamos una suspensión, borramos su motivo y sus fechas. Si vence sola, los conservamos hasta que
+          elimines tu cuenta o haya otra suspensión.
         </li>
         <li>
-          Si alguna de tus tutorías tuvo un reporte en los {REPORT_CONTACT_RETENTION_DAYS} días anteriores a eliminar
-          tu cuenta, los administradores conservan tu nombre y tu correo por {REPORT_CONTACT_RETENTION_DAYS} días más,
-          solo para atenderlo. También podemos conservar lo que nos exija una obligación legal.
+          Si eliminas tu cuenta, borramos o anonimizamos tus datos en ese momento. Conservamos, a nombre de «Cuenta
+          eliminada», las tutorías individuales y abiertas que también forman parte del historial de otras personas,
+          con las calificaciones de ambas partes y los comentarios que te dejaron. Borramos los comentarios que
+          escribiste. En tus tutorías individuales y en las abiertas que publicaste, borramos también los motivos de
+          cancelación y, salvo que la tutoría tenga un reporte, el lugar, el enlace y el tema, si lo escribiste tú.
+        </li>
+        <li>
+          También conservamos los reportes: su texto, su resultado y las notas internas de los administradores.
+        </li>
+        <li>
+          Si alguna de tus tutorías, individual o abierta, tuvo un reporte en los {REPORT_CONTACT_RETENTION_DAYS}{" "}
+          días anteriores a eliminar tu cuenta, aunque ya lo hayamos revisado, los administradores conservan tu nombre
+          y tu correo por {REPORT_CONTACT_RETENTION_DAYS} días más, solo para asuntos de ese reporte. También podemos
+          conservar lo que nos exija una obligación legal.
         </li>
         <li>
           Las copias de seguridad de la base de datos pueden contener datos eliminados hasta que se reemplazan.
@@ -238,6 +300,10 @@ const sections: LegalSection[] = [
           puedes descargar una copia de tus datos y eliminar tu cuenta. Para todo lo demás, incluido corregir tu
           nombre, escríbenos a <ContactEmailLink /> desde tu correo institucional. Responderemos dentro de los plazos
           que fija la LOPDP.
+        </p>
+        <p>
+          Con la cuenta suspendida no puedes iniciar sesión, así que tampoco descargar tus datos ni eliminar la
+          cuenta desde ahí. Escríbenos y atenderemos tu pedido.
         </p>
         <p>
           Si consideras que no atendimos tu pedido como corresponde, puedes acudir a la Superintendencia de
