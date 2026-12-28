@@ -14,7 +14,7 @@ export function CourseCard({
   id: number;
   course: string;
   school: string;
-  /** Sin valor no hay botón «Seguir»: la portada es pública y no hay sesión. */
+  /** Sin valor no hay «Seguir» ni tutorías abiertas: la portada es pública y no hay sesión. */
   isFollowing?: boolean;
 }) {
   return (
@@ -45,12 +45,20 @@ export function CourseCard({
           </Link>
         </Button>
         {isFollowing !== undefined && (
-          <FollowCourseButton
-            courseId={id}
-            courseName={course}
-            isFollowing={isFollowing}
-            className="w-full"
-          />
+          <>
+            <FollowCourseButton
+              courseId={id}
+              courseName={course}
+              isFollowing={isFollowing}
+              className="w-full"
+            />
+            <Button asChild variant="link" className="w-full">
+              <Link href={`/home/open-sessions?course=${id}`}>
+                Tutorías abiertas
+                <span className="sr-only"> de {course}</span>
+              </Link>
+            </Button>
+          </>
         )}
       </CardFooter>
     </Card>

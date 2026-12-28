@@ -6,10 +6,16 @@ import { PageContainer } from "@/components/page-container";
 import { Footer } from "@/components/footer";
 import { PendingRatings } from "@/components/pending-ratings";
 import { FollowedCourses } from "@/components/followed-courses";
+import { MyOpenSessions } from "@/components/open-sessions/my-open-sessions";
 import { getFollowedCourses } from "@/data/course-follows";
+import { canPublishOpenSessions, getFollowedOpenSessions } from "@/data/open-sessions";
 
 export default async function Home() {
-  const followedCourses = await getFollowedCourses();
+  const [followedCourses, followedOpenSessions, canPublish] = await Promise.all([
+    getFollowedCourses(),
+    getFollowedOpenSessions(),
+    canPublishOpenSessions(),
+  ]);
   const asignaturas = [
     { id: 17, name: "Nivelación: Fundamentos de Matemáticas", school: "yt" },
     { id: 18, name: "Nivelación: Física", school: "yt" },
@@ -50,7 +56,9 @@ export default async function Home() {
 
         <TutorView></TutorView>
 
-        <FollowedCourses courses={followedCourses} />
+        <MyOpenSessions canPublish={canPublish} />
+
+        <FollowedCourses courses={followedCourses} openSessions={followedOpenSessions} />
 
         <h2
           id="asignaturas"

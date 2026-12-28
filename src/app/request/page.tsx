@@ -4,6 +4,7 @@ import Link from "next/link";
 import { IndividualSessionForm } from "@/components/individual-session-form";
 import { PageContainer } from "@/components/page-container";
 import { getCourses } from "@/data/courses";
+import { countJoinableOpenSessions } from "@/data/open-sessions";
 
 export default async function Component({
   searchParams,
@@ -13,6 +14,8 @@ export default async function Component({
   const courses = await getCourses();
   const { course } = await searchParams;
   const initialCourseId = Number(course);
+  const initialCourse = courses.find(({ id }) => id === initialCourseId);
+  const openCount = initialCourse ? await countJoinableOpenSessions(initialCourse.id) : 0;
 
   return (
     <PageContainer size="2xl" clearNavbar={false} className="flex flex-col gap-6 md:min-h-screen">
@@ -27,6 +30,20 @@ export default async function Component({
           Elige un horario y te mostramos qué tutores están libres.
         </p>
       </div>
+      {initialCourse && openCount > 0 && (
+        <p className="w-full max-w-2xl rounded-md border p-4 text-sm">
+          {openCount === 1
+            ? "Hay 1 tutoría abierta"
+            : `Hay ${openCount} tutorías abiertas`}{" "}
+          de {initialCourse.name} con cupo.{" "}
+          <Link
+            href={`/home/open-sessions?course=${initialCourse.id}`}
+            className="font-semibold underline underline-offset-4"
+          >
+            Unirme sin esperar respuesta
+          </Link>
+        </p>
+      )}
       <IndividualSessionForm
         courses={courses}
         initialCourseId={Number.isInteger(initialCourseId) ? initialCourseId : undefined}

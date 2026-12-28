@@ -70,6 +70,13 @@ export function HomeNavbar({ showMentorsLink = false }: { showMentorsLink?: bool
                 </Link>
 
                 <Link
+                  href="/home/open-sessions"
+                  className="mx-4 hover:border-b hover:border-solid hover:border-black dark:hover:border-white hover:pb-2"
+                >
+                  <SheetClose>Tutorías abiertas</SheetClose>
+                </Link>
+
+                <Link
                   href="/home/tutors"
                   className="mx-4 hover:border-b hover:border-solid hover:border-black dark:hover:border-white hover:pb-2"
                 >
@@ -117,40 +124,47 @@ export function HomeNavbar({ showMentorsLink = false }: { showMentorsLink?: bool
       <nav className="navbar hidden lg:block">
         <Link
           href="/home"
-          className="mx-4 hover:border-b hover:border-solid hover:border-black dark:hover:border-white hover:pb-2"
+          className="mx-2 xl:mx-4 hover:border-b hover:border-solid hover:border-black dark:hover:border-white hover:pb-2"
         >
           Inicio
         </Link>
         <Link
           href="/home/myprofile"
-          className="mx-4 hover:border-b hover:border-solid hover:border-black dark:hover:border-white hover:pb-2"
+          className="mx-2 xl:mx-4 hover:border-b hover:border-solid hover:border-black dark:hover:border-white hover:pb-2"
         >
           Mi Perfil
         </Link>
         <Link
           href="/home/achievements"
-          className="mx-4 hover:border-b hover:border-solid hover:border-black dark:hover:border-white hover:pb-2"
+          className="mx-2 xl:mx-4 hover:border-b hover:border-solid hover:border-black dark:hover:border-white hover:pb-2"
         >
           Logros
         </Link>
 
         <Link
           href="/home/history"
-          className="mx-4 hover:border-b hover:border-solid hover:border-black dark:hover:border-white hover:pb-2"
+          className="mx-2 xl:mx-4 hover:border-b hover:border-solid hover:border-black dark:hover:border-white hover:pb-2"
         >
           Historial
         </Link>
 
         <Link
+          href="/home/open-sessions"
+          className="mx-2 xl:mx-4 hover:border-b hover:border-solid hover:border-black dark:hover:border-white hover:pb-2"
+        >
+          Tutorías abiertas
+        </Link>
+
+        <Link
           href="/home/tutors"
-          className="mx-4 hover:border-b hover:border-solid hover:border-black dark:hover:border-white hover:pb-2"
+          className="mx-2 xl:mx-4 hover:border-b hover:border-solid hover:border-black dark:hover:border-white hover:pb-2"
         >
           Tutores
         </Link>
 
         <Link
           href="/home/students"
-          className="mx-4 hover:border-b hover:border-solid hover:border-black dark:hover:border-white hover:pb-2"
+          className="mx-2 xl:mx-4 hover:border-b hover:border-solid hover:border-black dark:hover:border-white hover:pb-2"
         >
           Estudiantes
         </Link>
@@ -158,7 +172,7 @@ export function HomeNavbar({ showMentorsLink = false }: { showMentorsLink?: bool
         {showMentorsLink && (
           <Link
             href="/mentors"
-            className="mx-4 hover:border-b hover:border-solid hover:border-black dark:hover:border-white hover:pb-2"
+            className="mx-2 xl:mx-4 hover:border-b hover:border-solid hover:border-black dark:hover:border-white hover:pb-2"
           >
             Mentores
           </Link>
