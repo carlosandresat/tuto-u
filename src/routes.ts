@@ -49,7 +49,7 @@ const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/;
 /**
  * Devuelve `value` solo si es una ruta relativa de este mismo sitio a la que
  * es seguro redirigir después del login; en cualquier otro caso,
- * DEFAULT_LOGIN_REDIRECT. Pura y sin dependencias: la usan proxy.ts (edge) y
+ * DEFAULT_LOGIN_REDIRECT. Pura y sin dependencias: la usan proxy.ts y
  * login() (servidor).
  *
  * Se rechaza:

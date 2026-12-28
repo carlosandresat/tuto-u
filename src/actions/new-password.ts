@@ -50,7 +50,7 @@ export const newPassword = async (
     const hashedPassword = await bcrypt.hash(password, 10);
 
     // Una sola transacción: la contraseña nueva, la marca que invalida las
-    // sesiones abiertas (ver el callback jwt de src/auth.ts) y el borrado del
+    // sesiones abiertas (ver el callback jwt de src/auth.config.ts) y el borrado del
     // token, que garantiza que el enlace sirva una sola vez.
     await db.$transaction([
       db.user.update({

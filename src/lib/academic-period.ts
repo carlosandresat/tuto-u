@@ -1,4 +1,4 @@
-import { APP_TIME_ZONE } from "@/lib/app-time";
+import { APP_TIME_ZONE, APP_UTC_OFFSET_HOURS } from "@/lib/app-time";
 
 /**
  * Periodos académicos: dos semestres por año ("2026-I", "2026-II") y un
@@ -13,9 +13,6 @@ import { APP_TIME_ZONE } from "@/lib/app-time";
  * `<input type="date">`), nunca con `Date` locales del navegador: un `Date`
  * creado en el cliente arrastra el huso del navegador y desplaza el día.
  */
-
-/** Ecuador continental: UTC-5 fijo, sin horario de verano (ver app-time.ts). */
-const APP_UTC_OFFSET_HOURS = 5;
 
 export type PeriodStatus = "past" | "current" | "future";
 export type PeriodRange = { startsAt: Date; endsAt: Date };
@@ -43,7 +40,7 @@ export function formatPeriodDay(day: string): string {
 /** "2026-03-02" → instante UTC de la medianoche de ese día en Ecuador. */
 export function ecuadorDayStartUtc(day: string): Date {
   const [year, month, date] = day.split("-").map(Number);
-  return new Date(Date.UTC(year, month - 1, date, APP_UTC_OFFSET_HOURS));
+  return new Date(Date.UTC(year, month - 1, date, -APP_UTC_OFFSET_HOURS));
 }
 
 /** Inverso de `ecuadorDayStartUtc`: instante → "YYYY-MM-DD" del día en Ecuador. */
