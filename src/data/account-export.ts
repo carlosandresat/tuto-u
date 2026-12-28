@@ -40,6 +40,10 @@ export const getAccountExport = async () => {
       university: { select: { name: true } },
       tutor_pricing: { select: { duration: true, price: true }, orderBy: { duration: "asc" } },
       tutorCourses: { select: { course: { select: { name: true } } } },
+      courseFollows: {
+        select: { createdAt: true, course: { select: { name: true } } },
+        orderBy: { createdAt: "asc" },
+      },
       availabilities: { select: { dayOfWeek: true, timeSlot: true } },
       userAchievements: {
         select: { achievedDate: true, achievement: { select: { name: true, description: true } } },
@@ -135,6 +139,10 @@ export const getAccountExport = async () => {
       calificacionPromedio: rating?.rating ?? null,
       calificacionesRecibidas: rating?.reviews ?? 0,
     },
+    materiasQueSigues: user.courseFollows.map(({ course, createdAt }) => ({
+      materia: course.name,
+      desde: createdAt,
+    })),
     tutorias: sessions.map((row) => {
       const isStudent = row.studentId === currentUserId;
       const other = isStudent ? row.tutor : row.student;

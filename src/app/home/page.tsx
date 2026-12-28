@@ -5,8 +5,11 @@ import { TutorsCarousel } from "@/components/tutors-carousel";
 import { PageContainer } from "@/components/page-container";
 import { Footer } from "@/components/footer";
 import { PendingRatings } from "@/components/pending-ratings";
+import { FollowedCourses } from "@/components/followed-courses";
+import { getFollowedCourses } from "@/data/course-follows";
 
-export default function Home() {
+export default async function Home() {
+  const followedCourses = await getFollowedCourses();
   const asignaturas = [
     { id: 17, name: "Nivelación: Fundamentos de Matemáticas", school: "yt" },
     { id: 18, name: "Nivelación: Física", school: "yt" },
@@ -47,12 +50,20 @@ export default function Home() {
 
         <TutorView></TutorView>
 
-        <h2 className="scroll-m-20 border-b pb-2 text-3xl font-semibold tracking-tight first:mt-0 mt-24 w-full text-left">
+        <FollowedCourses courses={followedCourses} />
+
+        <h2
+          id="asignaturas"
+          className="scroll-mt-28 border-b pb-2 text-3xl font-semibold tracking-tight first:mt-0 mt-24 w-full text-left"
+        >
           Asignaturas
         </h2>
 
         <div className="mt-6 w-full">
-          <CourseListWithFilter asignaturas={asignaturas} />
+          <CourseListWithFilter
+            asignaturas={asignaturas}
+            followedCourseIds={followedCourses.map(({ id }) => id)}
+          />
         </div>
         <h2 className="scroll-m-20 border-b pb-2 text-3xl font-semibold tracking-tight first:mt-0 mt-24 w-full text-left">
           Top Tutores
