@@ -176,27 +176,27 @@ describe("Schemas de Validación", () => {
       isOnline: false,
     };
 
-    it("debería fallar con menos de 8 horas de anticipación", () => {
-      // 17:00 en Ecuador: 7 horas después.
+    it("debería fallar con menos de 3 horas de anticipación", () => {
+      // 12:59 en Ecuador: un minuto menos de 3 horas.
       const result = SlotSessionRequestSchema.safeParse({
         ...base,
-        slot: "2026-05-30T22:00:00.000Z",
+        slot: "2026-05-30T17:59:00.000Z",
       });
 
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.error.errors[0]).toMatchObject({
-          message: "Debes solicitar la tutoría con 8 horas de anticipación",
+          message: "Debes solicitar la tutoría con 3 horas de anticipación",
           path: ["slot"],
         });
       }
     });
 
-    it("debería pasar con más de 8 horas de anticipación", () => {
-      // 19:00 en Ecuador: 9 horas después.
+    it("debería pasar justo con 3 horas de anticipación", () => {
+      // 13:00 en Ecuador.
       const result = SlotSessionRequestSchema.safeParse({
         ...base,
-        slot: "2026-05-31T00:00:00.000Z",
+        slot: "2026-05-30T18:00:00.000Z",
       });
 
       expect(result.success).toBe(true);

@@ -535,13 +535,22 @@ describe("Server Actions - requestIndividualSession", () => {
       "La tutoría debe empezar a una hora en punto, entre las 8:00 y las 23:00 (hora de Ecuador)";
 
     it.each([
-      ["justo a 8 horas", "2026-11-09T23:00:00.000Z"],
+      ["justo a 3 horas", "2026-11-09T18:00:00.000Z"],
       ["justo a 14 días", "2026-11-23T15:00:00.000Z"],
       ["a las 08:00 de Ecuador", "2026-11-16T13:00:00.000Z"],
       ["a las 23:00 de Ecuador", "2026-11-17T04:00:00.000Z"],
     ])("debería aceptar una sesión %s", async (_caso, sessionDateTime) => {
       expect(await request({ sessionDateTime })).toBeUndefined();
       expect(db.individualSession.create).toHaveBeenCalled();
+    });
+
+    it("debería rechazar una sesión a menos de 3 horas", async () => {
+      vi.setSystemTime(new Date(NOW.getTime() + 1));
+
+      expect(await request({ sessionDateTime: "2026-11-09T18:00:00.000Z" })).toEqual({
+        error_message: "Debes solicitar la tutoría con 3 horas de anticipación",
+      });
+      expect(db.individualSession.create).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -605,11 +614,11 @@ describe("horarios libres", () => {
     ]);
   });
 
-  it("debería respetar las 8 horas de anticipación", () => {
-    // A las 12:00 en Ecuador, las 19:00 quedan a 7 h: solo sirven las 20:00.
-    const noon = new Date("2026-11-09T17:00:00.000Z");
+  it("debería respetar las 3 horas de anticipación", () => {
+    // A las 17:00 en Ecuador, las 19:00 quedan a 2 h: solo sirven las 20:00, justo a 3 h.
+    const fivePm = new Date("2026-11-09T22:00:00.000Z");
 
-    const slots = listFreeSlots({ availability, durations, busy: [], now: noon, horizonDays: 7 });
+    const slots = listFreeSlots({ availability, durations, busy: [], now: fivePm, horizonDays: 7 });
 
     expect(slots.map((s) => s.start.toISOString())).toEqual(["2026-11-10T01:00:00.000Z"]);
   });

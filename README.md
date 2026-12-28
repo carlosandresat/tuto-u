@@ -48,7 +48,7 @@ Empezamos en **Yachay Tech (Ecuador)** porque ahí nacimos y ahí entendemos el 
 | | |
 |---|---|
 | 🔍 **Explora** | Busca asignaturas y filtra por escuela |
-| 📅 **Agenda** | Mira la disponibilidad y reserva con al menos 8 horas de anticipación |
+| 📅 **Agenda** | Mira la disponibilidad y reserva con al menos 3 horas de anticipación |
 | 💬 **Define** | Elige duración (de 30 min a 3 h), modalidad (presencial u online) y el tema puntual de tu duda |
 | ⭐ **Califica** | Valora la sesión al terminar y ayuda a que la comunidad sepa a quién acudir |
 

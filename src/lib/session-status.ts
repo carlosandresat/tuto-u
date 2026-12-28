@@ -6,8 +6,16 @@
  * Ninguna pantalla debe mostrar el valor crudo: las tarjetas usan la etiqueta en
  * singular y las estadísticas de admin la etiqueta en plural.
  *
- * Archivo puro y sin dependencias: lo importan componentes cliente y la capa de datos.
+ * Aquí viven también los dos plazos que dependen de la fecha de la sesión: hasta
+ * cuándo responde el tutor y hasta cuándo se califica o reporta. Se calculan al
+ * leer; no se guardan ni hay una tarea programada.
+ *
+ * Archivo puro: lo importan componentes cliente, las acciones y la capa de datos.
  */
+import { RATING_PROMPT_DAYS } from "@/lib/booking-rules";
+
+const MS_PER_HOUR = 60 * 60 * 1000;
+
 export const STORED_SESSION_STATUSES = [
   "requested",
   "accepted",
@@ -17,12 +25,53 @@ export const STORED_SESSION_STATUSES = [
 
 export type StoredSessionStatus = (typeof STORED_SESSION_STATUSES)[number];
 
-/** Claves de las estadísticas: los estados guardados más los dos derivados. */
-export type SessionStatsKey = StoredSessionStatus | "completed" | "other";
+/** El tutor puede responder hasta estas horas antes del inicio. */
+export const RESPONSE_DEADLINE_HOURS = 1;
 
-/** Etiqueta de la insignia de una sesión (singular). */
-export const SESSION_STATUS_LABELS: Record<StoredSessionStatus, string> = {
+/** "1 hora", para los textos que explican el plazo. */
+export const RESPONSE_DEADLINE_LABEL = `${RESPONSE_DEADLINE_HOURS} hora`;
+
+/**
+ * Una solicitud admite respuesta solo si empieza DESPUÉS de este instante. Lo usa
+ * tal cual el `where` de aceptar y rechazar: justo a 1 h ya no se puede responder.
+ */
+export function getResponseCutoff(now: Date = new Date()): Date {
+  return new Date(now.getTime() + RESPONSE_DEADLINE_HOURS * MS_PER_HOUR);
+}
+
+/** ¿Es una solicitud que el tutor ya no puede responder? */
+export function isUnansweredRequest(
+  status: string,
+  sessionDateTime: Date,
+  now: Date = new Date()
+): boolean {
+  return status === "requested" && sessionDateTime.getTime() <= getResponseCutoff(now).getTime();
+}
+
+/** Estado que se muestra: el guardado, salvo una solicitud que se quedó sin respuesta. */
+export function getDisplayStatus(
+  status: string,
+  sessionDateTime: Date,
+  now: Date = new Date()
+): string {
+  return isUnansweredRequest(status, sessionDateTime, now) ? "unanswered" : status;
+}
+
+/**
+ * Inicio más antiguo que todavía se puede calificar o reportar; ese instante se
+ * incluye. Lo comparten el aviso del inicio, el historial y las acciones.
+ */
+export function getRatingWindowStart(now: Date = new Date()): Date {
+  return new Date(now.getTime() - RATING_PROMPT_DAYS * 24 * MS_PER_HOUR);
+}
+
+/** Claves de las estadísticas: los estados guardados más los tres derivados. */
+export type SessionStatsKey = StoredSessionStatus | "unanswered" | "completed" | "other";
+
+/** Etiqueta de la insignia de una sesión (singular), con el estado derivado «Sin respuesta». */
+export const SESSION_STATUS_LABELS: Record<StoredSessionStatus | "unanswered", string> = {
   requested: "Solicitada",
+  unanswered: "Sin respuesta",
   accepted: "Aceptada",
   rejected: "Rechazada",
   canceled: "Cancelada",
@@ -30,7 +79,8 @@ export const SESSION_STATUS_LABELS: Record<StoredSessionStatus, string> = {
 
 /** Etiquetas de las filas de «Sesiones por estado» en el panel de admin (plural). */
 export const SESSION_STATS_LABELS: Record<SessionStatsKey, string> = {
-  requested: "Solicitadas",
+  requested: "Solicitadas (por responder)",
+  unanswered: "Sin respuesta",
   accepted: "Aceptadas (por realizarse)",
   completed: "Completadas",
   rejected: "Rechazadas",
@@ -43,9 +93,11 @@ export function isStoredSessionStatus(status: string): status is StoredSessionSt
 }
 
 /**
- * Etiqueta en español para la insignia. Un valor desconocido (edición manual, datos
- * antiguos) se muestra tal cual en vez de romper la tarjeta.
+ * Etiqueta en español para la insignia; acepta lo que devuelve `getDisplayStatus`. Un
+ * valor desconocido (edición manual, datos antiguos) se muestra tal cual en vez de romper la tarjeta.
  */
 export function getSessionStatusLabel(status: string): string {
-  return isStoredSessionStatus(status) ? SESSION_STATUS_LABELS[status] : status;
+  return isStoredSessionStatus(status) || status === "unanswered"
+    ? SESSION_STATUS_LABELS[status]
+    : status;
 }

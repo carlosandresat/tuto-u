@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  getDisplayStatus,
+  getRatingWindowStart,
+  getResponseCutoff,
+  isUnansweredRequest,
   SESSION_STATS_LABELS,
   STORED_SESSION_STATUSES,
   getSessionStatusLabel,
@@ -33,12 +37,50 @@ describe("lib/session-status", () => {
 
   it("debería tener etiqueta de estadísticas para cada clave, incluidas las derivadas", () => {
     expect(SESSION_STATS_LABELS).toEqual({
-      requested: "Solicitadas",
+      requested: "Solicitadas (por responder)",
+      unanswered: "Sin respuesta",
       accepted: "Aceptadas (por realizarse)",
       completed: "Completadas",
       rejected: "Rechazadas",
       canceled: "Canceladas",
       other: "Otras",
     });
+  });
+
+  describe("plazo para responder", () => {
+    const now = new Date("2026-12-20T15:00:00.000Z");
+    const at = (iso: string) => new Date(iso);
+
+    it.each([
+      ["a 1 h y un milisegundo", "2026-12-20T16:00:00.001Z", false],
+      ["justo a 1 h", "2026-12-20T16:00:00.000Z", true],
+      ["a menos de 1 h", "2026-12-20T15:59:59.999Z", true],
+      ["que ya pasó", "2026-12-19T15:00:00.000Z", true],
+    ])("una solicitud %s: ¿sin respuesta?", (_caso, start, unanswered) => {
+      expect(isUnansweredRequest("requested", at(start), now)).toBe(unanswered);
+      expect(getDisplayStatus("requested", at(start), now)).toBe(
+        unanswered ? "unanswered" : "requested"
+      );
+      // El `where` del servidor es `sessionDateTime > corte`.
+      expect(at(start) > getResponseCutoff(now)).toBe(!unanswered);
+    });
+
+    it.each(["accepted", "rejected", "canceled", "archived"])(
+      "no debería cambiar una sesión con estado %s aunque haya pasado",
+      (status) => {
+        expect(getDisplayStatus(status, at("2026-12-01T15:00:00.000Z"), now)).toBe(status);
+      }
+    );
+
+    it("debería mostrar «Sin respuesta» sin tratarlo como un estado guardado", () => {
+      expect(getSessionStatusLabel("unanswered")).toBe("Sin respuesta");
+      expect(isStoredSessionStatus("unanswered")).toBe(false);
+    });
+  });
+
+  it("debería abrir el plazo para calificar exactamente 30 días", () => {
+    expect(getRatingWindowStart(new Date("2026-12-20T15:00:00.000Z"))).toEqual(
+      new Date("2026-11-20T15:00:00.000Z")
+    );
   });
 });

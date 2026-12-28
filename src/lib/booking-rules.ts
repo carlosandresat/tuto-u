@@ -8,8 +8,12 @@ import { getAppHour, utcSlotToAppSlot, type WeeklySlot } from "@/lib/app-time";
 
 const MS_PER_HOUR = 60 * 60 * 1000;
 
-/** Anticipación mínima para solicitar una tutoría. */
-export const MIN_ADVANCE_MS = 8 * 60 * 60 * 1000;
+/** Anticipación mínima para solicitar una tutoría. Única definición de la cifra. */
+export const MIN_ADVANCE_HOURS = 3;
+export const MIN_ADVANCE_MS = MIN_ADVANCE_HOURS * MS_PER_HOUR;
+
+/** Error que ve quien solicita con menos anticipación. */
+export const MIN_ADVANCE_ERROR = `Debes solicitar la tutoría con ${MIN_ADVANCE_HOURS} horas de anticipación`;
 
 /** Días hacia adelante en los que se ofrecen horarios. */
 export const BOOKING_HORIZON_DAYS = 14;

@@ -84,6 +84,15 @@ describe("sendEmail (vía los helpers de mail.ts)", () => {
     expect(html).toContain("Jueves, 17 de diciembre de 2026");
   });
 
+  it("debería decirle al tutor hasta cuándo puede responder la solicitud", async () => {
+    sendMock.mockResolvedValue({ data: { id: "abc" }, error: null });
+
+    await newSessionTutorNotificationEmail("tito@yachaytech.edu.ec", "Tito", "Integrales", "2026-12-18T01:00:00.000Z");
+
+    const html = renderToStaticMarkup(sendMock.mock.calls[0][0].react);
+    expect(html).toContain("Puedes responder hasta <strong>1 hora antes</strong> de la tutoría.");
+  });
+
   it("debería mandar los adjuntos solo cuando hay alguno", async () => {
     sendMock.mockResolvedValue({ data: { id: "abc" }, error: null });
     const date = new Date("2026-12-17T21:00:00Z");

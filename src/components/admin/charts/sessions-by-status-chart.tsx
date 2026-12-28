@@ -23,6 +23,8 @@ import { ChartExportButton } from "@/components/admin/chart-export-button";
 
 const STATUS_COLORS: Record<string, string> = {
   requested: "hsl(var(--chart-1))",
+  // El mismo tono que las solicitadas, más claro: la paleta no tiene otro libre.
+  unanswered: "hsl(var(--chart-1) / 0.45)",
   accepted: "hsl(var(--chart-2))",
   completed: "hsl(var(--chart-3))",
   rejected: "hsl(var(--chart-4))",
@@ -87,7 +89,11 @@ export function SessionsByStatusChart({ data }: { data: SessionsByStatusRow[] })
                     <Cell key={row.status} fill={`var(--color-${row.status})`} />
                   ))}
                 </Pie>
-                <ChartLegend content={<ChartLegendContent nameKey="status" />} />
+                <ChartLegend
+                  content={
+                    <ChartLegendContent nameKey="status" className="flex-wrap gap-x-4 gap-y-1" />
+                  }
+                />
               </PieChart>
             </ChartContainer>
           )}

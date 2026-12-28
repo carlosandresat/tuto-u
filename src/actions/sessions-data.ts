@@ -12,6 +12,8 @@ import {
 import { hasAcceptedConflict } from "@/lib/tutor-availability";
 import { withTutorScheduleLock } from "@/lib/tutor-schedule-lock";
 import { buildSessionIcs, sessionIcsFilename } from "@/lib/ics";
+import { RATING_PROMPT_DAYS } from "@/lib/booking-rules";
+import { getRatingWindowStart, getResponseCutoff } from "@/lib/session-status";
 import {
   AcceptInPersonSchema,
   AcceptOnlineSchema,
@@ -33,12 +35,14 @@ const UNAVAILABLE_ERROR = "La sesión ya no está disponible para esta acción."
 const CONFLICT_ERROR =
   "Ya aceptaste otra tutoría que se cruza con este horario. Cancélala o rechaza esta solicitud.";
 
-const ONE_HOUR_MS = 60 * 60 * 1000;
+const RATING_WINDOW_ERROR = `Solo puedes calificar o reportar una tutoría durante los ${RATING_PROMPT_DAYS} días siguientes.`;
 
 /**
  * Cancelar. El estudiante puede cancelar una solicitud (`requested`) o una
  * sesión aceptada; el tutor, solo una aceptada. En ambos casos la sesión debe
- * ser futura. `rejected` y `canceled` son finales (D6).
+ * ser futura. `rejected` y `canceled` son finales (D6). Una solicitud sin
+ * respuesta todavía se puede cancelar hasta su hora de inicio, aunque la tarjeta
+ * ya no lo ofrezca.
  *
  * La escritura es un `updateMany` condicionado al estado y a la fecha: si
  * otra pestaña cambió la sesión entre la lectura y la escritura, no se toca
@@ -121,8 +125,8 @@ export const cancelSession = async (
 };
 
 /**
- * Aceptar o rechazar: solo el tutor, solo desde `requested` y con al menos
- * una hora de anticipación (la misma regla que muestra la tarjeta). Al
+ * Aceptar o rechazar: solo el tutor, solo desde `requested` y con más de
+ * una hora de anticipación (`getResponseCutoff`, la misma regla que muestra la tarjeta). Al
  * aceptar, el tutor confirma el lugar (presencial) o pega el enlace de la
  * videollamada (online); `details` llega del cliente y se valida aquí.
  */
@@ -183,7 +187,7 @@ const respondToSession = async (
           id,
           tutorId: currentUserId,
           status: "requested",
-          sessionDateTime: { gt: new Date(Date.now() + ONE_HOUR_MS) },
+          sessionDateTime: { gt: getResponseCutoff() },
         },
         data: { status: response, ...acceptedDetails },
       });
@@ -289,8 +293,9 @@ const firstIssue = (error: { issues: { message: string }[] }) =>
   error.issues[0]?.message ?? "Datos inválidos.";
 
 /**
- * Calificar. Solo una sesión aceptada que ya ocurrió, y una sola vez por
- * parte (D6): la condición `<rol>Rating: null` va en el mismo `updateMany`,
+ * Calificar. Solo una sesión aceptada que ya ocurrió, durante los
+ * `RATING_PROMPT_DAYS` días siguientes, y una sola vez por parte (D6): la
+ * condición `<rol>Rating: null` va en el mismo `updateMany`,
  * así que un doble envío o un reporte previo (nota 0) no la pisan.
  *
  * El rol sale de la propia sesión, nunca del cliente.
@@ -315,7 +320,7 @@ export const rateSession = async (
   try {
     const existingSession = await db.individualSession.findUnique({
       where: { id },
-      select: { studentId: true, tutorId: true },
+      select: { studentId: true, tutorId: true, sessionDateTime: true },
     });
 
     if (!existingSession) {
@@ -328,11 +333,13 @@ export const rateSession = async (
       return { error: "No tienes permiso para calificar esta sesión." };
     }
 
+    const now = new Date();
+    const windowStart = getRatingWindowStart(now);
     const { count } = await db.individualSession.updateMany({
       where: {
         id,
         status: "accepted",
-        sessionDateTime: { lt: new Date() },
+        sessionDateTime: { lt: now, gte: windowStart },
         ...(isStudent
           ? { studentId: currentUserId, studentRating: null }
           : { tutorId: currentUserId, tutorRating: null }),
@@ -343,6 +350,9 @@ export const rateSession = async (
     });
 
     if (count === 0) {
+      if (existingSession.sessionDateTime < windowStart) {
+        return { error: RATING_WINDOW_ERROR };
+      }
       return {
         error: "Esta sesión ya fue calificada o todavía no se puede calificar.",
       };
@@ -374,7 +384,8 @@ export const rateSession = async (
 class ReportRejected extends Error {}
 
 /**
- * Reportar. Solo una sesión aceptada que ya ocurrió, una vez por parte y si
+ * Reportar. Solo una sesión aceptada que ya ocurrió, en el mismo plazo que
+ * calificar, una vez por parte y si
  * esa parte no la calificó: la condición `<rol>Rating: null` evita pisar la
  * nota. El reporte se guarda y la nota propia queda en 0 ("REPORTED SESSION"),
  * lo que además impide calificar después. Los reportes no cuentan en el
@@ -404,7 +415,7 @@ export const reportSession = async (
   try {
     const existingSession = await db.individualSession.findUnique({
       where: { id },
-      select: { studentId: true, tutorId: true },
+      select: { studentId: true, tutorId: true, sessionDateTime: true },
     });
 
     if (!existingSession) {
@@ -417,6 +428,8 @@ export const reportSession = async (
       return { error: "No tienes permiso para reportar esta sesión." };
     }
 
+    const now = new Date();
+    const windowStart = getRatingWindowStart(now);
     await db.$transaction(async (tx) => {
       const previousReport = await tx.sessionReport.findFirst({
         where: { sessionId: id, reporterId: currentUserId },
@@ -430,7 +443,7 @@ export const reportSession = async (
         where: {
           id,
           status: "accepted",
-          sessionDateTime: { lt: new Date() },
+          sessionDateTime: { lt: now, gte: windowStart },
           ...(isStudent
             ? { studentId: currentUserId, studentRating: null }
             : { tutorId: currentUserId, tutorRating: null }),
@@ -441,7 +454,9 @@ export const reportSession = async (
       });
       if (count === 0) {
         throw new ReportRejected(
-          "Solo puedes reportar una tutoría que ya ocurrió y que no has calificado."
+          existingSession.sessionDateTime < windowStart
+            ? RATING_WINDOW_ERROR
+            : "Solo puedes reportar una tutoría que ya ocurrió y que no has calificado."
         );
       }
 

@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { auth } from "@/auth";
 import {
   getPendingRatings,
+  getRequestSummary,
   getSessionCalendarEvent,
   getStudentSessions,
   getTutorSessions,
@@ -23,6 +24,7 @@ const person = {
 
 const row = (status: string) => ({
   id: 1,
+  courseId: 7,
   status,
   sessionDateTime: new Date("2026-12-17T21:00:00.000Z"),
   place: "Virtual",
@@ -61,6 +63,34 @@ describe("enlace de la videollamada en las tarjetas", () => {
       ["requested", true, null],
       ["canceled", true, null],
     ]);
+  });
+});
+
+describe("curso en la tarjeta del estudiante", () => {
+  it("debería entregar el id del curso para buscar otro tutor, sin el contacto", async () => {
+    vi.resetAllMocks();
+    vi.mocked(auth).mockResolvedValue({ user: { id: "user1" } } as any);
+    vi.mocked(db.individualSession.findMany).mockResolvedValue([row("requested")] as any);
+
+    expect((await getStudentSessions())[0]).toMatchObject({
+      courseId: 7,
+      tutorEmail: "",
+      tutorWhatsapp: null,
+    });
+  });
+});
+
+describe("resumen de una solicitud", () => {
+  it("debería buscar solo entre las del estudiante e incluir el curso para buscar otro tutor", async () => {
+    vi.resetAllMocks();
+    vi.mocked(auth).mockResolvedValue({ user: { id: "user1" } } as any);
+
+    await getRequestSummary(5);
+
+    const args = vi.mocked(db.individualSession.findFirst).mock.calls[0][0] as any;
+    expect(args.where).toEqual({ id: 5, studentId: "user1" });
+    expect(args.select.course).toEqual({ select: { id: true, name: true } });
+    expect(args.select.tutor).toEqual({ select: { firstname: true, lastname: true } });
   });
 });
 
