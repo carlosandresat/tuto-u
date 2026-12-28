@@ -38,6 +38,7 @@ vi.mock("@/lib/db", () => {
     passwordResetToken: many(),
     verificationToken: many(),
   };
+  db.$executeRaw = vi.fn();
   db.$transaction = vi.fn((run: any) => run(db));
   return { db };
 });

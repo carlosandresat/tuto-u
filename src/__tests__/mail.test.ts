@@ -1,16 +1,19 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { sendMock } = vi.hoisted(() => ({ sendMock: vi.fn() }));
+const { sendMock, batchMock } = vi.hoisted(() => ({ sendMock: vi.fn(), batchMock: vi.fn() }));
 
 vi.mock("resend", () => ({
   Resend: class {
     emails = { send: sendMock };
+    batch = { send: batchMock };
   },
 }));
 
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   newSessionTutorNotificationEmail,
+  sendEmails,
   sendVerificationCodeEmail,
   sessionCancelNotificationEmail,
   sessionResponseNotificationEmail,
@@ -103,5 +106,45 @@ describe("sendEmail (vía los helpers de mail.ts)", () => {
 
     expect(sendMock.mock.calls[0][0].attachments).toEqual([ics]);
     expect(sendMock.mock.calls[1][0]).not.toHaveProperty("attachments");
+  });
+});
+
+describe("sendEmails", () => {
+  const payloads = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      to: `persona${i}@yachaytech.edu.ec`,
+      subject: "Tutoría cancelada",
+      react: createElement("p", null, "Hola"),
+    }));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    batchMock.mockResolvedValue({ data: { data: [] }, error: null });
+  });
+
+  it("debería mandar un correo por persona en una sola petición", async () => {
+    expect(await sendEmails(payloads(40))).toEqual({ ok: true });
+
+    expect(sendMock).not.toHaveBeenCalled();
+    expect(batchMock).toHaveBeenCalledOnce();
+    // Un destinatario por correo: nadie ve la dirección de los demás.
+    expect(batchMock.mock.calls[0][0].map((email: { to: string }) => email.to)).toEqual(
+      payloads(40).map(({ to }) => to)
+    );
+  });
+
+  it("debería partir en lotes de 100 y seguir si uno falla", async () => {
+    batchMock.mockResolvedValueOnce({ data: null, error: { message: "Límite de envío" } });
+    batchMock.mockRejectedValueOnce(new Error("Sin red"));
+
+    expect(await sendEmails(payloads(250))).toEqual({ ok: false, error: "Sin red" });
+
+    expect(batchMock.mock.calls.map(([batch]) => batch.length)).toEqual([100, 100, 50]);
+  });
+
+  it("no debería llamar a Resend sin destinatarios", async () => {
+    expect(await sendEmails([])).toEqual({ ok: true });
+    expect(batchMock).not.toHaveBeenCalled();
   });
 });

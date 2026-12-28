@@ -25,13 +25,17 @@ export type EmailResult = { ok: true } | { ok: false; error: string };
 /** Archivo adjunto en texto (p. ej. un .ics). */
 export type EmailAttachment = { filename: string; content: string };
 
-const sendEmail = async (payload: {
+export type EmailPayload = {
   to: string;
   subject: string;
   react: React.ReactElement;
   attachments?: EmailAttachment[];
   devLogContext?: Record<string, any>;
-}): Promise<EmailResult> => {
+};
+
+const EMAIL_FROM = "Notificaciones Tuto-U <notifications@tutou.app>";
+
+export const sendEmail = async (payload: EmailPayload): Promise<EmailResult> => {
   if (shouldBypassEmail) {
     console.log("\n==================================================");
     console.log(`📧 [DEV MODE] Email Notification Bypassed`);
@@ -52,7 +56,7 @@ const sendEmail = async (payload: {
 
   try {
     const { error } = await resend.emails.send({
-      from: "Notificaciones Tuto-U <notifications@tutou.app>",
+      from: EMAIL_FROM,
       to: payload.to,
       subject: payload.subject,
       react: payload.react,
@@ -77,6 +81,41 @@ const sendEmail = async (payload: {
     });
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
+};
+
+/** Máximo de correos que Resend acepta en un lote. */
+const EMAIL_BATCH_SIZE = 100;
+
+/**
+ * Envía varios correos, uno por persona, en una sola petición a Resend: uno por
+ * uno se superaría su límite de peticiones por segundo. Los lotes no admiten
+ * adjuntos. Como `sendEmail`, nunca lanza; si un lote falla, no salió ninguno de
+ * los suyos.
+ */
+export const sendEmails = async (
+  payloads: Omit<EmailPayload, "attachments">[]
+): Promise<EmailResult> => {
+  if (shouldBypassEmail) {
+    for (const payload of payloads) await sendEmail(payload);
+    return { ok: true };
+  }
+
+  let failure: string | null = null;
+  for (let i = 0; i < payloads.length; i += EMAIL_BATCH_SIZE) {
+    const batch = payloads.slice(i, i + EMAIL_BATCH_SIZE);
+    try {
+      const { error } = await resend.batch.send(
+        batch.map(({ to, subject, react }) => ({ from: EMAIL_FROM, to, subject, react }))
+      );
+      if (error) failure = error.message ?? String(error);
+    } catch (err) {
+      failure = err instanceof Error ? err.message : String(err);
+    }
+  }
+  if (failure === null) return { ok: true };
+
+  console.error("[mail] Falló un envío en lote", { count: payloads.length, error: failure });
+  return { ok: false, error: failure };
 };
 
 /** "16:00 - Hora de Ecuador (UTC-5)" */

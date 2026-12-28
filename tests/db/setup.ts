@@ -11,6 +11,7 @@ vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("resend", () => ({
   Resend: class {
     emails = { send: async () => ({ data: { id: "correo-simulado" }, error: null }) };
+    batch = { send: async () => ({ data: { data: [] }, error: null }) };
   },
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));

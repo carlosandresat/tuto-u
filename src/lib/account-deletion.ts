@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { del } from "@vercel/blob";
 import { db } from "@/lib/db";
+import { lockTutorSchedule } from "@/lib/tutor-schedule-lock";
 
 /**
  * Eliminación de una cuenta. No "use server" aquí: `eraseAccount` recibe un
@@ -52,6 +53,10 @@ export const eraseAccount = async (
 ): Promise<ErasedAccount | null> =>
   db.$transaction(
     async (tx) => {
+      // Una solicitud a este tutor comprueba bajo el mismo candado que la cuenta
+      // sigue activa: o entra antes y se cancela aquí, o ya no entra.
+      await lockTutorSchedule(tx, userId);
+
       const user = await tx.user.findUnique({
         where: { id: userId },
         select: { firstname: true, lastname: true, email: true, image: true },

@@ -2,6 +2,16 @@ import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 
 /**
+ * Toma el candado de la agenda del tutor dentro de una transacción ya abierta.
+ * Si la transacción escribe algo más, llámalo antes que nada: así todas lo piden
+ * en el mismo orden y no se bloquean entre sí.
+ */
+export const lockTutorSchedule = async (tx: Prisma.TransactionClient, tutorId: string) => {
+  const key = `tutor-schedule:${tutorId}`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+};
+
+/**
  * Ejecuta `run` en una transacción que tiene en exclusiva la agenda del tutor.
  * No "use server" aquí (ver AGENTS.md).
  *
@@ -22,7 +32,6 @@ export const withTutorScheduleLock = <T>(
   run: (tx: Prisma.TransactionClient) => Promise<T>
 ): Promise<T> =>
   db.$transaction(async (tx) => {
-    const key = `tutor-schedule:${tutorId}`;
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+    await lockTutorSchedule(tx, tutorId);
     return run(tx);
   });

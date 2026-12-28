@@ -15,6 +15,7 @@ import {
 
 vi.mock("@/lib/db", () => ({
   db: {
+    openSession: { findMany: vi.fn() },
     individualSession: {
       findUnique: vi.fn(),
       findMany: vi.fn(),
@@ -102,6 +103,7 @@ describe("Acciones de ciclo de vida de la sesión", () => {
     vi.mocked(sessionCancelNotificationEmail).mockResolvedValue({ ok: true });
     vi.mocked(sessionResponseNotificationEmail).mockResolvedValue({ ok: true });
     vi.mocked(db.individualSession.findMany).mockResolvedValue([]);
+    vi.mocked(db.openSession.findMany).mockResolvedValue([]);
     vi.mocked(db.$transaction).mockImplementation((async (fn: any) =>
       fn({ ...db, $executeRaw: vi.fn() })) as any);
   });
@@ -122,6 +124,7 @@ describe("Acciones de ciclo de vida de la sesión", () => {
           findMany: step("choque", []),
           updateMany: step("aceptar", { count: 1 }),
         },
+        openSession: { findMany: vi.fn(async () => []) },
       };
       vi.mocked(db.$transaction).mockImplementation((async (fn: any) => {
         const result = await fn(tx);

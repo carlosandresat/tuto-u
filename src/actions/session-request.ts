@@ -160,45 +160,48 @@ export const requestIndividualSession = async (data: {
 
   let createdId: number;
   try {
-    // Nada de lo que elige el navegador se da por bueno: el tutor debe dar el
-    // curso, aceptar la modalidad pedida y tener declarado todo ese horario.
-    const teachesCourse = await db.tutorCourse.findFirst({
-      where: { tutorId, courseId },
-      select: { id: true, tutor: { select: { sessionModality: true } } },
-    });
-    if (!teachesCourse) {
-      return { error_message: "Este tutor no ofrece tutorías para el curso elegido" };
-    }
-
-    // Se rechaza, no se corrige: el formulario ya fija la modalidad del tutor.
-    const { sessionModality } = teachesCourse.tutor;
-    if (!allowsSessionMode(sessionModality, online)) {
-      return { error_message: modalityMismatchMessage(sessionModality) };
-    }
-
-    const declaredMinutes = await getDeclaredMinutes(tutorId, sessionDateTime);
-    if (declaredMinutes === 0) {
-      return { error_message: "El tutor no tiene disponibilidad en el horario elegido" };
-    }
-    if (duration > declaredMinutes) {
-      return {
-        error_message:
-          "La tutoría terminaría fuera del horario disponible del tutor. Elige una duración más corta u otra hora de inicio",
-      };
-    }
-
     // El precio lo decide el servidor (regla de mentores incluida); el `price`
-    // que manda el cliente se ignora a propósito.
+    // que manda el cliente se ignora a propósito. Se busca antes del candado
+    // porque no usa su transacción; su error se devuelve después de los demás.
     const pricing = await resolveSessionPrice({ tutorId, courseId, duration });
 
-    if ("error" in pricing) {
-      return { error_message: pricing.error };
-    }
-
-    // Comprobar y crear van juntos bajo el candado del tutor: un doble envío o
-    // una aceptación simultánea no se cuelan entre un paso y el otro.
+    // Comprobar y crear van juntos bajo el candado del tutor: un doble envío, una
+    // aceptación simultánea o una cuenta que se elimina en ese instante no se
+    // cuelan entre un paso y el otro.
     const start = new Date(sessionDateTime);
     const result = await withTutorScheduleLock(tutorId, async (tx) => {
+      // Nada de lo que elige el navegador se da por bueno: el tutor debe dar el
+      // curso, aceptar la modalidad y tener declarado todo ese horario. Una cuenta
+      // eliminada ya no da ninguno.
+      const teachesCourse = await tx.tutorCourse.findFirst({
+        where: { tutorId, courseId },
+        select: { id: true, tutor: { select: { sessionModality: true } } },
+      });
+      if (!teachesCourse) {
+        return { error_message: "Este tutor no ofrece tutorías para el curso elegido" };
+      }
+
+      // Se rechaza, no se corrige: el formulario ya fija la modalidad del tutor.
+      const { sessionModality } = teachesCourse.tutor;
+      if (!allowsSessionMode(sessionModality, online)) {
+        return { error_message: modalityMismatchMessage(sessionModality) };
+      }
+
+      const declaredMinutes = await getDeclaredMinutes(tutorId, start, tx);
+      if (declaredMinutes === 0) {
+        return { error_message: "El tutor no tiene disponibilidad en el horario elegido" };
+      }
+      if (duration > declaredMinutes) {
+        return {
+          error_message:
+            "La tutoría terminaría fuera del horario disponible del tutor. Elige una duración más corta u otra hora de inicio",
+        };
+      }
+
+      if ("error" in pricing) {
+        return { error_message: pricing.error };
+      }
+
       const duplicate = await tx.individualSession.findFirst({
         where: {
           studentId: currentUserId,

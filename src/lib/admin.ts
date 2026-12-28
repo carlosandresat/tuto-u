@@ -1,7 +1,8 @@
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
 
-function getAdminEmailSet(): Set<string> {
+/** Correos de ADMIN_EMAILS, normalizados. */
+export function getAdminEmailSet(): Set<string> {
   const raw = process.env.ADMIN_EMAILS || "";
   return new Set(
     raw
