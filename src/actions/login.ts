@@ -168,7 +168,7 @@ export const register = async (data: z.infer<typeof RegisterSchema>) => {
   const { firstname, lastname, password, email } = validatedFields.data;
 
   // Envuelve TODO el resto del flujo, no solo la escritura -- por convención
-  // (ver CLAUDE.md) las acciones nunca deben lanzar hacia el cliente. Pero,
+  // (ver AGENTS.md) las acciones nunca deben lanzar hacia el cliente. Pero,
   // a diferencia de la versión original, este catch exterior es un respaldo
   // genérico: el ÚNICO caso que se reporta como "Email ya registrado" es un
   // P2002 real en db.user.create, capturado en el catch interior de abajo. Un

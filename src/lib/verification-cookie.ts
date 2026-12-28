@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 
 /**
- * No "use server" aquí — src/lib/ nunca la lleva (ver CLAUDE.md). Un setter de
+ * No "use server" aquí — src/lib/ nunca la lleva (ver AGENTS.md). Un setter de
  * cookie exportado desde un módulo con esa directiva quedaría expuesto como
  * endpoint HTTP público, permitiendo que cualquiera fije esta cookie.
  *

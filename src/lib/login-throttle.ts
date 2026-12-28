@@ -5,7 +5,7 @@ import { normalizeEmail } from "@/lib/email";
 
 /**
  * Límite de intentos de contraseña: al iniciar sesión y al eliminar la cuenta.
- * No "use server" aquí (ver CLAUDE.md).
+ * No "use server" aquí (ver AGENTS.md).
  *
  * Cada intento se cuenta ANTES de comparar la contraseña, con un upsert atómico:
  * así mil peticiones simultáneas no pueden pasar todas antes de que se anote la

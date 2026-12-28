@@ -47,7 +47,7 @@ next-env.d.ts
 #claude files
 .claude/
 AUDITORIA.md
-CLAUDE.md
+CLAUDE.local.md
 ROADMAP.md
 
 # marketing

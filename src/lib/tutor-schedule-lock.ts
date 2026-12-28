@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 
 /**
  * Ejecuta `run` en una transacción que tiene en exclusiva la agenda del tutor.
- * No "use server" aquí (ver CLAUDE.md).
+ * No "use server" aquí (ver AGENTS.md).
  *
  * Comprobar que una hora está libre y luego escribir son dos pasos: sin el
  * candado, dos peticiones simultáneas pasan ambas la comprobación. Con él, la
