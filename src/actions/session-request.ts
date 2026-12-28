@@ -5,6 +5,7 @@ import { newSessionTutorNotificationEmail } from "@/lib/mail";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
+import { activeAccountWhere } from "@/lib/account-status";
 import { ACHIEVEMENT_IDS } from "@/lib/achievements";
 import { IndividualSessionActionSchema } from "@/schemas";
 import { getActiveMentorIds, resolveSessionPrice } from "@/lib/mentors";
@@ -43,7 +44,11 @@ export const getCourseSlots = async (courseId: number): Promise<CourseSlots> => 
       where: {
         courseId,
         tutorId: { not: currentUserId },
-        tutor: { availabilities: { some: {} }, tutor_pricing: { some: {} } },
+        tutor: {
+          ...activeAccountWhere(now),
+          availabilities: { some: {} },
+          tutor_pricing: { some: {} },
+        },
       },
       select: {
         tutor: {
@@ -172,9 +177,10 @@ export const requestIndividualSession = async (data: {
     const result = await withTutorScheduleLock(tutorId, async (tx) => {
       // Nada de lo que elige el navegador se da por bueno: el tutor debe dar el
       // curso, aceptar la modalidad y tener declarado todo ese horario. Una cuenta
-      // eliminada ya no da ninguno.
+      // eliminada o suspendida responde igual que quien no da el curso: el
+      // estudiante no debe enterarse de una suspensión.
       const teachesCourse = await tx.tutorCourse.findFirst({
-        where: { tutorId, courseId },
+        where: { tutorId, courseId, tutor: activeAccountWhere() },
         select: { id: true, tutor: { select: { sessionModality: true } } },
       });
       if (!teachesCourse) {
@@ -218,7 +224,7 @@ export const requestIndividualSession = async (data: {
       }
 
       if (await hasAcceptedConflict(tutorId, start, duration, tx)) {
-        return { error_message: "El tutor ya tiene una tutoría aceptada en ese horario" };
+        return { error_message: "El tutor ya tiene otra tutoría en ese horario" };
       }
 
       return tx.individualSession.create({

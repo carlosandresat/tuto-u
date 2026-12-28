@@ -78,7 +78,7 @@ describe("la tutoría entera cabe en el horario declarado", () => {
     expect(offered.course).toEqual([60]);
     expect(offered.profile).toEqual([60]);
     expect(await request(start, 120)).toEqual({
-      error_message: "El tutor ya tiene una tutoría aceptada en ese horario",
+      error_message: "El tutor ya tiene otra tutoría en ese horario",
     });
     expect(await request(start, 60)).toBeUndefined();
   });
