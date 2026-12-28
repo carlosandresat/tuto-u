@@ -5,6 +5,7 @@ import {
   getTutorsPerCourse,
   getAveragePricePerCourse,
   getAveragePricePerDuration,
+  getOpenSessionStats,
   getSessionsByStatus,
   getSignupsPerWeek,
   getTutorSupply,
@@ -39,6 +40,8 @@ vi.mock("@/lib/db", () => {
         groupBy: vi.fn(),
         count: vi.fn(),
       },
+      openSession: { count: vi.fn() },
+      openSessionParticipant: { count: vi.fn() },
     },
   };
 });
@@ -395,6 +398,17 @@ describe("data/admin-stats", () => {
       expect(result.some((row) => row.status === "other")).toBe(false);
     });
   });
+
+  describe("getOpenSessionStats", () => {
+    it("debería rechazar cuando requireAdmin lanza una excepción", async () => {
+      vi.mocked(requireAdmin).mockRejectedValue(new Error("Unauthorized"));
+
+      await expect(getOpenSessionStats()).rejects.toThrow();
+      expect(db.openSession.count).not.toHaveBeenCalled();
+      expect(db.openSessionParticipant.count).not.toHaveBeenCalled();
+    });
+  });
+
   describe("startOfAppWeek", () => {
     it("debería devolver el lunes 00:00 de Ecuador (05:00 UTC) para un miércoles", () => {
       expect(startOfAppWeek(new Date("2026-11-11T15:00:00Z")).toISOString()).toBe(
