@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/admin";
 import { purgeExpiredContacts } from "@/lib/account-deletion";
+import { MODERATED_ACCOUNT_SELECT, toModeratedAccount } from "@/lib/moderated-account";
 
 // DELIBERATE PII EXCEPTION: everywhere else in this codebase (see src/data/sessions.ts)
 // tutor/student email and whatsapp are only returned once a session's status is
@@ -19,10 +20,7 @@ type ReportParty = {
 
 const PARTY_SELECT = {
   select: {
-    id: true,
-    firstname: true,
-    lastname: true,
-    email: true,
+    ...MODERATED_ACCOUNT_SELECT,
     whatsapp: true,
     retainedContact: RETAINED_CONTACT_SELECT,
   },
@@ -64,23 +62,17 @@ const reportedSession = <Party>(report: {
   throw new Error("Report without a session.");
 };
 
+/** Los abiertos primero, del más nuevo al más antiguo; después los cerrados, por fecha de cierre. */
 export const getReports = async () => {
-  await requireAdmin();
+  const { userId: adminId } = await requireAdmin();
 
   try {
     await purgeExpiredContacts();
     const reports = await db.sessionReport.findMany({
       orderBy: { createdAt: "desc" },
       include: {
-        reporter: {
-          select: {
-            firstname: true,
-            lastname: true,
-            email: true,
-            whatsapp: true,
-            retainedContact: RETAINED_CONTACT_SELECT,
-          },
-        },
+        reporter: PARTY_SELECT,
+        resolvedBy: { select: { firstname: true, lastname: true } },
         session: {
           select: {
             id: true,
@@ -114,7 +106,7 @@ export const getReports = async () => {
       },
     });
 
-    return reports.map((report) => {
+    const rows = reports.map((report) => {
       const session = reportedSession(report);
       const counterpart =
         session.student.id === report.reporterId ? session.tutor : session.student;
@@ -138,8 +130,21 @@ export const getReports = async () => {
         sessionTopic: session.topic,
         sessionCourse: session.course.name,
         sessionStatus: session.status,
+        reporterAccount: toModeratedAccount(report.reporter, adminId),
+        counterpartAccount: toModeratedAccount(counterpart, adminId),
+        status: report.status,
+        resolvedAt: report.resolvedAt,
+        resolvedByFullname: report.resolvedBy
+          ? `${report.resolvedBy.firstname} ${report.resolvedBy.lastname}`
+          : null,
+        adminNotes: report.adminNotes,
       };
     });
+
+    const closedAt = (row: (typeof rows)[number]) =>
+      row.status === "open" ? Infinity : (row.resolvedAt?.getTime() ?? 0);
+    // `sort` es estable: los abiertos conservan el orden de la consulta.
+    return rows.sort((a, b) => (closedAt(a) === closedAt(b) ? 0 : closedAt(b) - closedAt(a)));
   } catch (error) {
     console.error("Failed to fetch session reports:", error);
     throw new Error("Unable to fetch session reports.");
