@@ -5,7 +5,7 @@
  * normaliza antes de consultar, para que `Ana@...` y `ana@...` sean la misma
  * cuenta.
  *
- * Sin "use server": src/lib/ nunca la lleva (ver CLAUDE.md).
+ * Sin "use server": src/lib/ nunca la lleva (ver AGENTS.md).
  */
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();

@@ -2,8 +2,8 @@
  * Huso horario del producto. Yachay Tech está en Ecuador continental
  * (UTC-5, sin horario de verano).
  *
- * Los timestamps y la disponibilidad se guardan en UTC (ver CLAUDE.md,
- * "Time is UTC end-to-end"). La interfaz SIEMPRE muestra y recibe horas en
+ * Los timestamps y la disponibilidad se guardan en UTC (ver AGENTS.md,
+ * "Time"). La interfaz SIEMPRE muestra y recibe horas en
  * este huso, sin importar el huso del navegador ni el del servidor (D10 en
  * AUDITORIA.md). Por eso todo lo de este archivo es determinista: da el mismo
  * resultado en Vercel (UTC), en Ecuador y en cualquier otro país, y el HTML

@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { normalizeEmail } from "@/lib/email";
 
 /**
- * No "use server" aquí — src/lib/ nunca la lleva (ver CLAUDE.md).
+ * No "use server" aquí — src/lib/ nunca la lleva (ver AGENTS.md).
  */
 
 /**

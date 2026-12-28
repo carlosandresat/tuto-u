@@ -4,7 +4,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 
 /**
- * No "use server" aquí — src/lib/ nunca la lleva (ver CLAUDE.md). Cada export
+ * No "use server" aquí — src/lib/ nunca la lleva (ver AGENTS.md). Cada export
  * de un módulo con esa directiva queda expuesto como endpoint HTTP público.
  */
 
