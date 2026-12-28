@@ -138,6 +138,9 @@ export async function createFictionalUsers({ password }: { password?: string } =
         termsAcceptedAt: now,
         termsVersion: TERMS_VERSION,
         deletedAt: null,
+        suspendedAt: null,
+        suspendedUntil: null,
+        suspensionReason: null,
         image: null,
         description: null,
         whatsapp: null,
@@ -204,8 +207,8 @@ async function deleteTutorSetup(tx: Prisma.TransactionClient) {
 
 /**
  * Borra los usuarios ficticios y todo lo suyo, incluidas las sesiones entre
- * ellos. Si algo involucra a otra persona, se detiene sin borrar nada: una
- * sesión compartida también es historial de la otra parte.
+ * ellos, individuales y abiertas. Si algo involucra a otra persona, se detiene sin
+ * borrar nada: una sesión compartida también es historial de la otra parte.
  */
 export async function removeFictionalUsers() {
   await db.$transaction(async (tx) => {
@@ -213,6 +216,11 @@ export async function removeFictionalUsers() {
     await tx.$executeRaw`SELECT 1 FROM users WHERE id IN (${Prisma.join(userIds)}) FOR UPDATE`;
     await tx.$executeRaw`SELECT 1 FROM schools WHERE id = ${FICTIONAL_SCHOOL.id} FOR UPDATE`;
     await tx.$executeRaw`SELECT 1 FROM courses WHERE id IN (${Prisma.join(courseIds)}) FOR UPDATE`;
+    // Unirse a una abierta u ocultarla apunta a la sesión, no a su tutor.
+    await tx.$executeRaw`
+      SELECT 1 FROM open_sessions
+      WHERE tutor_id IN (${Prisma.join(userIds)}) OR course_id IN (${Prisma.join(courseIds)})
+      FOR UPDATE`;
     await assertNothingTaken(tx);
 
     const sharedSessions = await tx.individualSession.findMany({
@@ -236,12 +244,51 @@ export async function removeFictionalUsers() {
       stop(`Hay sesiones que también son de otra persona (id: ${ids}).`);
     }
 
+    const sharedOpenSessions = await tx.openSession.findMany({
+      where: {
+        AND: [
+          {
+            OR: [
+              { tutorId: { in: userIds } },
+              { courseId: { in: courseIds } },
+              { participants: { some: { studentId: { in: userIds } } } },
+            ],
+          },
+          {
+            OR: [
+              { tutorId: { notIn: userIds } },
+              { participants: { some: { studentId: { notIn: userIds } } } },
+            ],
+          },
+        ],
+      },
+      select: { id: true },
+      orderBy: { id: "asc" },
+    });
+    if (sharedOpenSessions.length > 0) {
+      const ids = sharedOpenSessions.map((session) => session.id).join(", ");
+      stop(`Hay tutorías abiertas que también son de otra persona (id: ${ids}).`);
+    }
+    const ownOpenSessions = { tutorId: { in: userIds } };
+    const otherDismissals = await tx.openSessionDismissal.count({
+      where: { openSession: ownOpenSessions, userId: { notIn: userIds } },
+    });
+    if (otherDismissals > 0) stop("Otra persona ocultó una tutoría abierta ficticia.");
+
     const ownSessions = { studentId: { in: userIds }, tutorId: { in: userIds } };
     const sharedReports = await tx.sessionReport.count({
       where: {
         OR: [
           { reporterId: { in: userIds }, session: { NOT: ownSessions } },
           { reporterId: { notIn: userIds }, session: ownSessions },
+          // Ya se sabe que ninguna abierta mezcla personas: basta mirar la sesión.
+          { reporterId: { notIn: userIds }, openParticipant: { openSession: ownOpenSessions } },
+          {
+            reporterId: { in: userIds },
+            openParticipant: { openSession: { NOT: ownOpenSessions } },
+          },
+          // Borrar a quien cerró un reporte cambiaría la fila de ese reporte.
+          { reporterId: { notIn: userIds }, resolvedById: { in: userIds } },
         ],
       },
     });
@@ -262,7 +309,14 @@ export async function removeFictionalUsers() {
     });
     if (otherMentors > 0) stop("Un usuario ficticio designó a otros mentores.");
 
-    await tx.sessionReport.deleteMany({ where: { session: ownSessions } });
+    await tx.sessionReport.deleteMany({
+      where: {
+        OR: [{ session: ownSessions }, { openParticipant: { openSession: ownOpenSessions } }],
+      },
+    });
+    await tx.openSessionParticipant.deleteMany({ where: { openSession: ownOpenSessions } });
+    // Se lleva en cascada las veces que la ocultaron, solo de usuarios ficticios.
+    await tx.openSession.deleteMany({ where: ownOpenSessions });
     await tx.individualSession.deleteMany({ where: ownSessions });
     await deleteTutorSetup(tx);
     // Tablas que identifican por correo, sin clave foránea.
@@ -270,7 +324,7 @@ export async function removeFictionalUsers() {
     await tx.emailVerificationCode.deleteMany({ where: { email: { in: emails } } });
     await tx.passwordResetToken.deleteMany({ where: { email: { in: emails } } });
     await tx.verificationToken.deleteMany({ where: { identifier: { in: emails } } });
-    // El resto (logros, cuentas, sesiones de Auth.js) se borra en cascada.
+    // El resto (logros, tutorías que ocultaron, cuentas, sesiones de Auth.js) se borra en cascada.
     await tx.user.deleteMany({ where: { id: { in: userIds } } });
     await tx.course.deleteMany({ where: { id: { in: courseIds } } });
     await tx.school.deleteMany({ where: { id: FICTIONAL_SCHOOL.id } });

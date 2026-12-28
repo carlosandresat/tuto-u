@@ -48,6 +48,23 @@ const createSession = (studentId: string, tutorId: string, courseId: number) =>
     },
   });
 
+/** Una tutoría abierta con un inscrito. */
+const createOpenSession = (tutorId: string, studentId: string, courseId: number) =>
+  db.openSession.create({
+    data: {
+      tutorId,
+      courseId,
+      startsAt: bookableStart(),
+      duration: 60,
+      price: 2,
+      capacity: 5,
+      topic: "Tema de prueba",
+      online: false,
+      participants: { create: { studentId } },
+    },
+    include: { participants: true },
+  });
+
 /** Un semestre como los que crea /admin: con su logro. */
 const realPeriod = () => ({
   year: 2024,
@@ -117,6 +134,21 @@ describe("crear los usuarios ficticios", () => {
     expect(await count()).toEqual(before);
   });
 
+  it("debería dejar sin suspensión una cuenta suspendida", async () => {
+    await db.user.update({
+      where: { id: tutor.id },
+      data: { suspendedAt: new Date(), suspendedUntil: new Date(), suspensionReason: "Prueba" },
+    });
+
+    await createFictionalUsers();
+
+    expect(await db.user.findUnique({ where: { id: tutor.id } })).toMatchObject({
+      suspendedAt: null,
+      suspendedUntil: null,
+      suspensionReason: null,
+    });
+  });
+
   it("debería usar el semestre activo si ya hay uno, sin crear otro", async () => {
     await removeFictionalUsers();
     const period = await db.academicPeriod.create({
@@ -166,6 +198,17 @@ describe("borrar los usuarios ficticios", () => {
     const session = await createSession(student.id, tutor.id, course.id);
     await db.sessionReport.create({
       data: { sessionId: session.id, reporterId: student.id, description: "Reporte de prueba" },
+    });
+    const open = await createOpenSession(tutor.id, student.id, course.id);
+    await db.sessionReport.create({
+      data: {
+        openParticipantId: open.participants[0].id,
+        reporterId: tutor.id,
+        description: "Reporte de prueba",
+      },
+    });
+    await db.openSessionDismissal.create({
+      data: { userId: otherStudent.id, openSessionId: open.id },
     });
     await db.passwordResetToken.create({
       data: { email: tutor.email, token: "token-de-prueba", expires: new Date() },
@@ -220,6 +263,48 @@ describe("borrar los usuarios ficticios", () => {
         });
       },
       "reportes que también involucran a otra persona",
+    ],
+    [
+      "un usuario ficticio cerró un reporte ajeno",
+      async () => {
+        const school = await db.school.create({ data: { name: "Otra escuela", code: "OTRA" } });
+        const course = await db.course.create({
+          data: { name: "Otro curso", schoolId: school.id },
+        });
+        const { id } = await createSession("ajeno", "ajeno", course.id);
+        await db.sessionReport.create({
+          data: {
+            sessionId: id,
+            reporterId: "ajeno",
+            description: "Reporte de prueba",
+            status: "resolved",
+            resolvedById: admin.id,
+          },
+        });
+      },
+      "reportes que también involucran a otra persona",
+    ],
+    [
+      "otra persona se unió a una tutoría abierta ficticia",
+      () => createOpenSession(tutor.id, "ajeno", FICTIONAL_COURSES.regular.id),
+      "tutorías abiertas que también son de otra persona (id: 1)",
+    ],
+    [
+      "un usuario ficticio se unió a la tutoría abierta de otra persona",
+      () => createOpenSession("ajeno", student.id, FICTIONAL_COURSES.regular.id),
+      "tutorías abiertas que también son de otra persona (id: 1)",
+    ],
+    [
+      "otra persona ocultó una tutoría abierta ficticia",
+      async () => {
+        const { id } = await createOpenSession(
+          tutor.id,
+          student.id,
+          FICTIONAL_COURSES.regular.id
+        );
+        await db.openSessionDismissal.create({ data: { userId: "ajeno", openSessionId: id } });
+      },
+      "Otra persona ocultó una tutoría abierta ficticia",
     ],
   ])("debería detenerse sin cambios si %s", async (_, arrange, message) => {
     await createOutsider();
