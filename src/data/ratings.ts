@@ -25,6 +25,21 @@ const countedSessionWhere = (
   reports: WITHOUT_VALID_REPORT,
 });
 
+/**
+ * La misma regla para las inscripciones de una tutoría abierta. Cada una lleva su
+ * nota y sus reportes: reportar una no quita del promedio a las demás.
+ */
+const countedParticipationWhere = (
+  ratingField: "studentRating" | "tutorRating"
+): Prisma.OpenSessionParticipantWhereInput => ({
+  ...(ratingField === "studentRating"
+    ? { studentRating: { not: null } }
+    : { tutorRating: { not: null } }),
+  status: "joined",
+  openSession: { status: "published", startsAt: { lt: new Date() } },
+  reports: WITHOUT_VALID_REPORT,
+});
+
 export const getRatedTutors = async () => {
   const session = await auth();
   if (!session?.user?.id) {
@@ -33,11 +48,20 @@ export const getRatedTutors = async () => {
   try {
     const ratedTutors = await db.user.findMany({
       where: {
-        ...activeAccountWhere(),
-        tutorSessions: {
-          // Assuming `tutorSessions` is the relation name in the User model for sessions where the user is a tutor
-          some: countedSessionWhere("studentRating"),
-        },
+        // En `AND` porque `activeAccountWhere` ya trae su propio `OR`.
+        AND: [
+          activeAccountWhere(),
+          {
+            OR: [
+              { tutorSessions: { some: countedSessionWhere("studentRating") } },
+              {
+                openSessions: {
+                  some: { participants: { some: countedParticipationWhere("studentRating") } },
+                },
+              },
+            ],
+          },
+        ],
       },
       select: {
         id: true,
@@ -50,6 +74,15 @@ export const getRatedTutors = async () => {
             studentRating: true,
           },
         },
+        openSessions: {
+          where: { participants: { some: countedParticipationWhere("studentRating") } },
+          select: {
+            participants: {
+              where: countedParticipationWhere("studentRating"),
+              select: { studentRating: true },
+            },
+          },
+        },
       },
     });
 
@@ -57,16 +90,20 @@ export const getRatedTutors = async () => {
 
     // Map through the tutors to calculate the average rating and count reviews
     const tutorsWithRatings = ratedTutors
-      .map((tutor) => ({
-        id: tutor.id,
-        tutor: `${tutor.firstname} ${tutor.lastname}`,
-        isMentor: mentorIds.has(tutor.id),
-        pic_url: tutor.image,
-        rating: calculateAverage(
-          tutor.tutorSessions.map((session) => Number(session.studentRating))
-        ),
-        nreviews: tutor.tutorSessions.length,
-      }))
+      .map((tutor) => {
+        const ratings = [
+          ...tutor.tutorSessions,
+          ...tutor.openSessions.flatMap(({ participants }) => participants),
+        ].map(({ studentRating }) => Number(studentRating));
+        return {
+          id: tutor.id,
+          tutor: `${tutor.firstname} ${tutor.lastname}`,
+          isMentor: mentorIds.has(tutor.id),
+          pic_url: tutor.image,
+          rating: calculateAverage(ratings),
+          nreviews: ratings.length,
+        };
+      })
       .sort((a, b) => b.rating - a.rating || b.nreviews - a.nreviews); // Sort by rating in descending order
 
     return tutorsWithRatings;
@@ -84,11 +121,15 @@ export const getRatedStudents = async () => {
   try {
     const ratedStudents = await db.user.findMany({
       where: {
-        ...activeAccountWhere(),
-        studentSessions: {
-          // Assuming `tutorSessions` is the relation name in the User model for sessions where the user is a tutor
-          some: countedSessionWhere("tutorRating"),
-        },
+        AND: [
+          activeAccountWhere(),
+          {
+            OR: [
+              { studentSessions: { some: countedSessionWhere("tutorRating") } },
+              { openParticipations: { some: countedParticipationWhere("tutorRating") } },
+            ],
+          },
+        ],
       },
       select: {
         id: true,
@@ -101,20 +142,27 @@ export const getRatedStudents = async () => {
             tutorRating: true,
           },
         },
+        openParticipations: {
+          where: countedParticipationWhere("tutorRating"),
+          select: { tutorRating: true },
+        },
       },
     });
 
     // Map through the tutors to calculate the average rating and count reviews
     const studentsWithRatings = ratedStudents
-      .map((student) => ({
-        id: student.id,
-        student: `${student.firstname} ${student.lastname}`,
-        pic_url: student.image,
-        rating: calculateAverage(
-          student.studentSessions.map((session) => Number(session.tutorRating))
-        ),
-        nreviews: student.studentSessions.length,
-      }))
+      .map((student) => {
+        const ratings = [...student.studentSessions, ...student.openParticipations].map(
+          ({ tutorRating }) => Number(tutorRating)
+        );
+        return {
+          id: student.id,
+          student: `${student.firstname} ${student.lastname}`,
+          pic_url: student.image,
+          rating: calculateAverage(ratings),
+          nreviews: ratings.length,
+        };
+      })
       .sort((a, b) => b.rating - a.rating || b.nreviews - a.nreviews); // Sort by rating in descending order
 
     return studentsWithRatings;
@@ -130,17 +178,42 @@ const summarizeTutorRatings = async (
 ): Promise<Map<string, { rating: number; reviews: number }>> => {
   if (tutorIds.length === 0) return new Map();
 
-  const rows = await db.individualSession.groupBy({
-    by: ["tutorId"],
-    where: { tutorId: { in: tutorIds }, ...countedSessionWhere("studentRating") },
-    _avg: { studentRating: true },
-    _count: { studentRating: true },
-  });
+  const [individual, participations] = await Promise.all([
+    db.individualSession.groupBy({
+      by: ["tutorId"],
+      where: { tutorId: { in: tutorIds }, ...countedSessionWhere("studentRating") },
+      _sum: { studentRating: true },
+      _count: { studentRating: true },
+    }),
+    // El tutor está en la sesión, no en la inscripción: Prisma no agrupa por él.
+    db.openSessionParticipant.findMany({
+      where: {
+        AND: [
+          countedParticipationWhere("studentRating"),
+          { openSession: { tutorId: { in: tutorIds } } },
+        ],
+      },
+      select: { studentRating: true, openSession: { select: { tutorId: true } } },
+    }),
+  ]);
+
+  // Suma y cantidad de notas de las dos fuentes, no el promedio de dos promedios.
+  const totals = new Map<string, { sum: number; reviews: number }>();
+  const add = (tutorId: string, sum: number, reviews: number) => {
+    const total = totals.get(tutorId) ?? { sum: 0, reviews: 0 };
+    totals.set(tutorId, { sum: total.sum + sum, reviews: total.reviews + reviews });
+  };
+  for (const row of individual) {
+    add(row.tutorId, Number(row._sum.studentRating), row._count.studentRating);
+  }
+  for (const row of participations) {
+    add(row.openSession.tutorId, Number(row.studentRating), 1);
+  }
 
   return new Map(
-    rows.map((row) => [
-      row.tutorId,
-      { rating: Number(row._avg.studentRating ?? 0), reviews: row._count.studentRating },
+    Array.from(totals, ([tutorId, { sum, reviews }]) => [
+      tutorId,
+      { rating: sum / reviews, reviews },
     ])
   );
 };
