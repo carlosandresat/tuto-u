@@ -5,6 +5,7 @@ import {
   BOOKING_HORIZON_DAYS,
   FIRST_START_HOUR,
   LAST_START_HOUR,
+  MIN_ADVANCE_ERROR,
   MIN_ADVANCE_MS,
   isOfferedAvailabilitySlot,
   isOfferedStartTime,
@@ -115,7 +116,7 @@ export const SlotSessionRequestSchema = z
   .refine(
     (schema) => !schema.slot || Date.parse(schema.slot) >= Date.now() + MIN_ADVANCE_MS,
     {
-      message: "Debes solicitar la tutoría con 8 horas de anticipación",
+      message: MIN_ADVANCE_ERROR,
       path: ["slot"],
     }
   );
@@ -174,7 +175,7 @@ export const IndividualSessionActionSchema = z
       return new Date(schema.sessionDateTime).getTime() >= Date.now() + MIN_ADVANCE_MS;
     },
     {
-      message: "Debes solicitar la tutoría con 8 horas de anticipación",
+      message: MIN_ADVANCE_ERROR,
       path: ["sessionDateTime"],
     }
   )
