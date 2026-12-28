@@ -188,21 +188,22 @@ export const sessionResponseNotificationEmail = async (
 
 /**
  * Aviso de cancelación al otro participante. `sessionDate` es la fecha de la
- * sesión cancelada (no la de la cancelación), en hora de Ecuador.
+ * sesión cancelada (no la de la cancelación), en hora de Ecuador. El motivo es
+ * texto libre: va en el correo, pero no en los registros.
  */
 export const sessionCancelNotificationEmail = async (
   email: string,
   userName: string,
   sessionDate: Date,
-  details: { courseName?: string; canceledBy?: string } = {}
+  details: { courseName?: string; canceledBy?: string; reason?: string | null } = {}
 ) => {
   const sessionDateTime = formatAppDateTime(sessionDate);
-  const { courseName, canceledBy } = details;
+  const { courseName, canceledBy, reason } = details;
 
   return sendEmail({
     to: email,
     subject: courseName ? `Tutoría cancelada: ${courseName}` : "Tutoría cancelada",
-    react: SessionCancelEmail({ userName, courseName, sessionDateTime, canceledBy }),
+    react: SessionCancelEmail({ userName, courseName, sessionDateTime, canceledBy, reason }),
     devLogContext: {
       userName,
       courseName,

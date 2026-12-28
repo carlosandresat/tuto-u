@@ -58,6 +58,33 @@ describe("sendEmail (vía los helpers de mail.ts)", () => {
     expect(result).toEqual({ ok: false, error: "Fallo al renderizar" });
   });
 
+  it("debería incluir el motivo de la cancelación solo si lo hay, escapado", async () => {
+    sendMock.mockResolvedValue({ data: { id: "abc" }, error: null });
+    const date = new Date("2026-11-10T15:00:00Z");
+
+    await sessionCancelNotificationEmail("ana@yachaytech.edu.ec", "Ana", date, {
+      canceledBy: "Tito Tutor",
+      reason: "Tengo <b>examen</b>",
+    });
+    await sessionCancelNotificationEmail("ana@yachaytech.edu.ec", "Ana", date, { reason: null });
+
+    const [withReason, without] = sendMock.mock.calls.map(([email]) =>
+      renderToStaticMarkup(email.react)
+    );
+    expect(withReason).toContain("<strong>Motivo:</strong> Tengo &lt;b&gt;examen&lt;/b&gt;");
+    expect(without).not.toContain("Motivo");
+  });
+
+  it("no debería escribir el motivo en los registros si el envío falla", async () => {
+    sendMock.mockResolvedValue({ data: null, error: { message: "Límite de envío" } });
+
+    await sessionCancelNotificationEmail("ana@yachaytech.edu.ec", "Ana", new Date(), {
+      reason: "TEXTO-PRIVADO",
+    });
+
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("TEXTO-PRIVADO");
+  });
+
   it.each([
     [
       "la solicitud",

@@ -15,12 +15,15 @@ const SessionCancelEmail = ({
   courseName,
   sessionDateTime,
   canceledBy,
+  reason,
 }: {
   userName: string;
   courseName?: string;
   /** Fecha y hora de la sesión cancelada, ya formateada en hora de Ecuador. */
   sessionDateTime: string;
   canceledBy?: string;
+  /** Texto libre de quien canceló. */
+  reason?: string | null;
 }) => (
   <Html>
     <Head />
@@ -39,6 +42,11 @@ const SessionCancelEmail = ({
             la tutoría{courseName ? <> de <strong>{courseName}</strong></> : null}{" "}
             programada para el <strong>{sessionDateTime}</strong> (hora de Ecuador).
           </Text>
+          {reason ? (
+            <Text style={reasonText}>
+              <strong>Motivo:</strong> {reason}
+            </Text>
+          ) : null}
         </Section>
         <div style={buttonContainer}>
           <Link style={button} href="https://tutou.app">
@@ -82,6 +90,12 @@ const section = {
 const text = {
   margin: "0 0 10px 0",
   textAlign: "left" as const,
+};
+
+const reasonText = {
+  ...text,
+  whiteSpace: "pre-line" as const,
+  overflowWrap: "anywhere" as const,
 };
 
 const buttonContainer = {
