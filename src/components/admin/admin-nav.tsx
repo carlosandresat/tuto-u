@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 
 const links = [
   { href: "/admin/reports", label: "Reportes" },
+  { href: "/admin/users", label: "Usuarios" },
   { href: "/admin/stats", label: "Estadísticas" },
   { href: "/admin/periods", label: "Periodos" },
   { href: "/admin/roles", label: "Roles" },
@@ -15,7 +16,7 @@ export function AdminNav() {
   const pathname = usePathname();
 
   return (
-    <nav className="flex gap-2 border-b w-full pb-4 mb-6">
+    <nav className="flex flex-wrap gap-2 border-b w-full pb-4 mb-6">
       {links.map((link) => (
         <Link
           key={link.href}
