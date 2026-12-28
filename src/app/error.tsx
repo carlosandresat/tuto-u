@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect } from "react";
 import { PageContainer } from "@/components/page-container";
 import { Button } from "@/components/ui/button";
+import { reportClientError } from "@/lib/report-client-error";
 
 /**
  * Pantalla para un error inesperado en cualquier página. No muestra
@@ -19,6 +20,7 @@ export default function ErrorPage({
 }) {
   useEffect(() => {
     console.error(error);
+    reportClientError(error);
   }, [error]);
 
   return (
