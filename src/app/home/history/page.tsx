@@ -25,8 +25,9 @@ export default async function History({
           Historial
         </h1>
         <p className="text-muted-foreground">
-          Tus tutorías pasadas, canceladas, rechazadas y sin respuesta. Puedes calificar o
-          reportar una tutoría durante los {RATING_PROMPT_DAYS} días siguientes.
+          Tus tutorías pasadas, canceladas, rechazadas y sin respuesta. Puedes calificar una
+          tutoría cuando termina y reportarla desde que empieza, durante {RATING_PROMPT_DAYS}{" "}
+          días.
         </p>
       </div>
 
@@ -57,7 +58,7 @@ export default async function History({
           <p className="text-xs text-muted-foreground">{APP_TIME_ZONE_LABEL}</p>
           <ul className="flex flex-col gap-4">
             {items.map((item) => (
-              <li key={item.sessionId}>
+              <li key={item.kind === "open" ? `open-${item.openSessionId}` : item.sessionId}>
                 <HistoryItem item={item} />
               </li>
             ))}
