@@ -139,6 +139,7 @@ const notifyCanceledOpenSessions = async (tutorName: string, sessions: CanceledO
         tutorName,
         startsAt,
         reason: null,
+        canceledBy: "tutor",
       });
       if (!mail.ok) {
         console.error("[account] No se pudo avisar la cancelación de una tutoría abierta", {

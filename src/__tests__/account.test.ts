@@ -210,6 +210,7 @@ describe("actions/account - tutorías abiertas y suspensión", () => {
         tutorName: "Ana Pérez",
         startsAt: taught(7).startsAt,
         reason: null,
+        canceledBy: "tutor",
       }
     );
   });

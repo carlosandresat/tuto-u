@@ -3,11 +3,13 @@
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { searchAccounts } from "@/data/admin-users";
-import { isSuspended } from "@/lib/account-status";
+import { isSuspended, suspendedAccountWhere } from "@/lib/account-status";
 import { requireAdmin } from "@/lib/admin";
 import { db } from "@/lib/db";
 import { getSuspensionBlocker, type ModeratedAccount } from "@/lib/moderated-account";
+import { cancelAndNotify, describeCancellation } from "@/lib/open-session-cancellation";
 import { withTutorScheduleLock } from "@/lib/tutor-schedule-lock";
+import { CancelOpenSessionSchema } from "@/schemas/open-sessions";
 import {
   AccountSearchSchema,
   LiftSuspensionSchema,
@@ -103,11 +105,7 @@ export const liftSuspension = async (
 
   try {
     const { count } = await db.user.updateMany({
-      where: {
-        id: parsed.data.userId,
-        suspendedAt: { not: null },
-        OR: [{ suspendedUntil: null }, { suspendedUntil: { gt: new Date() } }],
-      },
+      where: { id: parsed.data.userId, ...suspendedAccountWhere() },
       data: { suspendedAt: null, suspendedUntil: null, suspensionReason: null },
     });
     if (count === 0) return { error: "Esta cuenta ya no está suspendida." };
@@ -118,6 +116,52 @@ export const liftSuspension = async (
 
   revalidateModeration();
   return { success: "Se levantó la suspensión." };
+};
+
+/**
+ * Cancela una tutoría abierta de un tutor suspendido, que no puede entrar a hacerlo.
+ * Las de un tutor activo las cancela solo él. Si la suspensión se levanta mientras
+ * tanto, no se cancela.
+ */
+export const cancelSuspendedTutorSession = async (
+  openSessionId: number,
+  reason?: string
+): Promise<SuspensionActionResult> => {
+  if (!(await authorize())) return { error: UNAUTHORIZED_ERROR };
+
+  const parsed = CancelOpenSessionSchema.safeParse({ openSessionId, reason });
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Campos inválidos" };
+  }
+  const id = parsed.data.openSessionId;
+
+  let canceled;
+  try {
+    // Solo para saber qué candado tomar: el tutor de una sesión no cambia.
+    const target = await db.openSession.findUnique({ where: { id }, select: { tutorId: true } });
+    canceled =
+      target &&
+      (await cancelAndNotify({
+        id,
+        tutorId: target.tutorId,
+        tutor: suspendedAccountWhere,
+        reason: parsed.data.reason || null,
+        canceledBy: "admin",
+      }));
+  } catch (error) {
+    console.error("Failed to cancel the open session of a suspended tutor:", error);
+    return { error: SYSTEM_ERROR };
+  }
+  if (!canceled) {
+    return {
+      error: "Ya no se puede cancelar: empezó, ya estaba cancelada o su tutor ya no está suspendido.",
+    };
+  }
+
+  revalidateModeration();
+  revalidatePath("/home");
+  revalidatePath("/home/open-sessions");
+  return { success: describeCancellation(canceled) };
 };
 
 /**

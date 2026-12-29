@@ -9,12 +9,18 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/db", () => ({
   db: {
     user: { findUnique: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
+    openSession: { findUnique: vi.fn() },
     $transaction: vi.fn(),
   },
 }));
 
 import { auth } from "@/auth";
-import { findAccounts, liftSuspension, suspendAccount } from "@/actions/suspensions";
+import {
+  cancelSuspendedTutorSession,
+  findAccounts,
+  liftSuspension,
+  suspendAccount,
+} from "@/actions/suspensions";
 import { getSuspendedAccounts, searchAccounts } from "@/data/admin-users";
 import { db } from "@/lib/db";
 import { parseAppDateTimeInput } from "@/schemas/suspensions";
@@ -53,12 +59,14 @@ describe("permisos", () => {
     expect(await suspendAccount(values)).toEqual(unauthorized);
     expect(await liftSuspension({ userId: "u1" })).toEqual(unauthorized);
     expect(await findAccounts({ query: "ana" })).toEqual(unauthorized);
+    expect(await cancelSuspendedTutorSession(1)).toEqual(unauthorized);
     await expect(searchAccounts("ana")).rejects.toThrow("Unauthorized");
     await expect(getSuspendedAccounts()).rejects.toThrow("Unauthorized");
 
     expect(db.$transaction).not.toHaveBeenCalled();
     expect(db.user.updateMany).not.toHaveBeenCalled();
     expect(db.user.findMany).not.toHaveBeenCalled();
+    expect(db.openSession.findUnique).not.toHaveBeenCalled();
   });
 });
 
@@ -121,6 +129,22 @@ describe("liftSuspension", () => {
     expect(await liftSuspension({ userId: "u1" })).toEqual({
       error: "Esta cuenta ya no está suspendida.",
     });
+  });
+});
+
+describe("cancelSuspendedTutorSession", () => {
+  it("debería rechazar un id inválido sin tocar la base", async () => {
+    for (const id of [0, -1, 1.5, "1", undefined, { gt: 0 }]) {
+      expect(await cancelSuspendedTutorSession(id as any)).toHaveProperty("error");
+    }
+    expect(db.openSession.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("debería devolver un error, sin lanzar, si falla la base", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(db.openSession.findUnique).mockRejectedValue(new Error("db caída"));
+
+    expect(await cancelSuspendedTutorSession(1)).toHaveProperty("error");
   });
 });
 

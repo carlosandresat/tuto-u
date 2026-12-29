@@ -18,6 +18,13 @@ export const isSuspended = (user: SuspensionFields, now: Date = new Date()): boo
  */
 export const ACCOUNT_SUSPENDED_CODE = "account_suspended";
 
+/** Lo contrario para un `where`: solo suspensiones vigentes. No mira si la cuenta se eliminó. */
+export const suspendedAccountWhere = (now: Date = new Date()) =>
+  ({
+    suspendedAt: { not: null },
+    OR: [{ suspendedUntil: null }, { suspendedUntil: { gt: now } }],
+  }) satisfies Prisma.UserWhereInput;
+
 /** El mismo criterio para un `where`. Úsalo donde se muestre o se ofrezca a alguien. */
 export const activeAccountWhere = (now: Date = new Date()) =>
   ({

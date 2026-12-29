@@ -1,7 +1,8 @@
 import { db } from "@/lib/db";
+import { suspendedAccountWhere } from "@/lib/account-status";
 import { requireAdmin } from "@/lib/admin";
 import {
-  MODERATED_ACCOUNT_SELECT,
+  moderatedAccountSelect,
   toModeratedAccount,
   type ModeratedAccount,
 } from "@/lib/moderated-account";
@@ -41,7 +42,7 @@ export const searchAccounts = async (
       },
       orderBy: [{ firstname: "asc" }, { lastname: "asc" }, { id: "asc" }],
       take: ACCOUNT_SEARCH_LIMIT + 1,
-      select: MODERATED_ACCOUNT_SELECT,
+      select: moderatedAccountSelect(),
     });
 
     return {
@@ -62,13 +63,9 @@ export const getSuspendedAccounts = async (): Promise<ModeratedAccount[]> => {
 
   try {
     const rows = await db.user.findMany({
-      where: {
-        deletedAt: null,
-        suspendedAt: { not: null },
-        OR: [{ suspendedUntil: null }, { suspendedUntil: { gt: new Date() } }],
-      },
+      where: { deletedAt: null, ...suspendedAccountWhere() },
       orderBy: { suspendedAt: "desc" },
-      select: MODERATED_ACCOUNT_SELECT,
+      select: moderatedAccountSelect(),
     });
     return rows.map((account) => toModeratedAccount(account, adminId));
   } catch (error) {

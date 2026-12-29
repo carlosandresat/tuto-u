@@ -111,7 +111,7 @@ function JoinedCard({ session }: { session: JoinedOpenSession }) {
     >
       {session.state === "canceled" && (
         <p className="text-sm">
-          El tutor la canceló.{session.cancelReason && ` Motivo: ${session.cancelReason}`}
+          Esta tutoría se canceló.{session.cancelReason && ` Motivo: ${session.cancelReason}`}
         </p>
       )}
       <SessionLinks session={session} />

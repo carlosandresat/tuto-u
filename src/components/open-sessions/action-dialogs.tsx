@@ -29,8 +29,11 @@ import { JOIN_DEADLINE_HOURS, MAX_CANCEL_REASON } from "@/lib/open-session-rules
 /** También si la sesión de la persona dejó de valer: al recargar, irá a iniciar sesión. */
 const REQUEST_FAILED = "No pudimos completar la acción. Revisa tu conexión y recarga la página.";
 
-/** Confirma una acción y muestra su resultado. La pantalla cambia sola: la acción la revalida. */
-function ConfirmDialog({
+/**
+ * Confirma una acción y muestra su resultado. La pantalla cambia sola: la acción la
+ * revalida. `onSettled` es para quien guarda lo que muestra en su propio estado.
+ */
+export function ConfirmDialog({
   trigger,
   title,
   description,
@@ -38,6 +41,7 @@ function ConfirmDialog({
   confirmLabel,
   destructive = false,
   run,
+  onSettled,
   successTitle,
   errorTitle,
 }: {
@@ -48,6 +52,7 @@ function ConfirmDialog({
   confirmLabel: string;
   destructive?: boolean;
   run: () => Promise<OpenSessionActionResult>;
+  onSettled?: () => void;
   successTitle: string;
   errorTitle: string;
 }) {
@@ -68,9 +73,10 @@ function ConfirmDialog({
         toast({ variant: "destructive", title: errorTitle, description: result.error });
         // Lo que se ve puede estar desactualizado: otra persona tomó el cupo, por ejemplo.
         router.refresh();
-        return;
+      } else {
+        toast({ title: successTitle, description: result.success });
       }
-      toast({ title: successTitle, description: result.success });
+      onSettled?.();
     });
   }
 
@@ -169,6 +175,38 @@ export function LeaveDialog({
   );
 }
 
+/** Motivo opcional de una cancelación. */
+export function CancelReasonField({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-2">
+      <Label htmlFor={id}>Motivo (opcional, lo verán los inscritos)</Label>
+      <Textarea
+        id={id}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        maxLength={MAX_CANCEL_REASON}
+        rows={3}
+        className="resize-none text-base md:text-sm"
+      />
+    </div>
+  );
+}
+
+/** Lo que pasa al cancelar, según cuántos se unieron. */
+export const describeCancelEffect = (attendeeCount: number) =>
+  attendeeCount === 0
+    ? "Nadie se ha unido todavía. No se puede deshacer."
+    : `Avisaremos por correo a ${
+        attendeeCount === 1 ? "la persona inscrita" : `las ${attendeeCount} personas inscritas`
+      }. No se puede deshacer.`;
+
 export function CancelOpenSessionDialog({
   openSessionId,
   courseName,
@@ -179,37 +217,18 @@ export function CancelOpenSessionDialog({
   attendeeCount: number;
 }) {
   const [reason, setReason] = useState("");
-  const reasonId = useId();
   return (
     <ConfirmDialog
       trigger={<Button variant="secondary">Cancelar tutoría</Button>}
       title={`¿Cancelar la tutoría de ${courseName}?`}
-      description={
-        attendeeCount === 0
-          ? "Nadie se ha unido todavía. No se puede deshacer."
-          : `Avisaremos por correo a ${
-              attendeeCount === 1 ? "la persona inscrita" : `las ${attendeeCount} personas inscritas`
-            }. No se puede deshacer.`
-      }
+      description={describeCancelEffect(attendeeCount)}
       confirmLabel="Cancelar tutoría"
       destructive
       run={() => cancelOpenSession(openSessionId, reason)}
       successTitle="Cancelaste la tutoría"
       errorTitle="La tutoría no se canceló"
     >
-      {attendeeCount > 0 && (
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={reasonId}>Motivo (opcional, lo verán los inscritos)</Label>
-          <Textarea
-            id={reasonId}
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-            maxLength={MAX_CANCEL_REASON}
-            rows={3}
-            className="resize-none text-base md:text-sm"
-          />
-        </div>
-      )}
+      {attendeeCount > 0 && <CancelReasonField value={reason} onChange={setReason} />}
     </ConfirmDialog>
   );
 }
