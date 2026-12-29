@@ -17,6 +17,8 @@ export async function StudentView() {
     topic: string;
     rawDateTime: Date;
     rate: number | null;
+    reported: boolean;
+    cancelReason: string | null;
     online: boolean;
     meetingUrl: string | null;
   }[] = await getStudentSessions();
@@ -24,8 +26,8 @@ export async function StudentView() {
     <>
       {studentSessions.length !== 0 ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4  max-w-screen-2xl w-full pt-6">
-          {studentSessions.map((row, index) => (
-            <StudentSessionCard {...row} key={index}></StudentSessionCard>
+          {studentSessions.map((row) => (
+            <StudentSessionCard {...row} key={row.sessionId}></StudentSessionCard>
           ))}
         </div>
       ) : (

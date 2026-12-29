@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import {
   Dialog,
@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { acceptSession } from "@/actions/sessions-data";
 import { toast } from "@/components/ui/use-toast";
+import { useSessionAction } from "@/components/use-session-action";
 import { AcceptInPersonSchema, AcceptOnlineSchema } from "@/schemas";
 
 /** Lo que guarda la solicitud cuando el estudiante deja el lugar en blanco. */
@@ -34,7 +35,8 @@ export function AcceptDialog({
   place,
 }: {
   sessionId: number;
-  setState: (status: string) => void;
+  /** Opcional: la lista ya se actualiza sola. */
+  setState?: (status: string) => void;
   online: boolean;
   /** Lugar que propuso el estudiante. */
   place: string;
@@ -43,7 +45,7 @@ export function AcceptDialog({
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState(studentPlace);
   const [error, setError] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
+  const { isPending, run } = useSessionAction();
 
   const fieldId = `accept-${sessionId}-${online ? "meeting-url" : "place"}`;
 
@@ -59,19 +61,17 @@ export function AcceptDialog({
     }
     setError(null);
 
-    startTransition(async () => {
-      const res = await acceptSession(sessionId, parsed.data);
-      if ("error" in res) {
+    run(() => acceptSession(sessionId, parsed.data), {
+      onSuccess: () => {
+        setOpen(false);
+        setState?.("accepted");
+      },
+      onError: (message) =>
         toast({
           variant: "destructive",
           title: "La sesión no se aceptó",
-          description: res.error,
-        });
-        return;
-      }
-      setOpen(false);
-      setState("accepted");
-      window.location.reload();
+          description: message,
+        }),
     });
   }
 

@@ -16,6 +16,7 @@ import { formatAppClock, formatAppDate } from "@/lib/app-time";
 import {
   getDisplayStatus,
   getSessionStatusLabel,
+  hasSessionEnded,
   RESPONSE_DEADLINE_LABEL,
 } from "@/lib/session-status";
 
@@ -29,15 +30,13 @@ import {
   Hourglass,
   Banknote,
   Mail,
-  Star,
+  MessageSquare,
   Phone,
 } from "lucide-react";
 import { CancelDialog } from "@/components/cancel-dialog";
 import { RejectDialog } from "@/components/reject-dialog";
 import { AcceptDialog } from "@/components/accept-dialog";
-import { ReportSessionDialog } from "@/components/report-session-dialog";
-import { RateDialog } from "@/components/rate-dialog";
-import { useState } from "react";
+import { SessionFeedback } from "@/components/session-feedback";
 
 export function TutorSessionCard({
   sessionId,
@@ -55,6 +54,8 @@ export function TutorSessionCard({
   price,
   rawDateTime,
   rate,
+  reported,
+  cancelReason,
 }: {
   sessionId: number;
   tutorInitials: string;
@@ -71,10 +72,10 @@ export function TutorSessionCard({
   topic: string;
   rawDateTime: Date;
   rate: number | null;
+  reported: boolean;
+  cancelReason: string | null;
 }) {
-  const [statusState, setStatusState] = useState(status);
-  const displayStatus = getDisplayStatus(statusState, rawDateTime);
-  const [rateState, setRateState] = useState<number | null>(rate);
+  const displayStatus = getDisplayStatus(status, rawDateTime);
 
   return (
     <Card>
@@ -84,11 +85,11 @@ export function TutorSessionCard({
             "bg-green-500 w-fit mb-2",
             displayStatus === "unanswered"
               ? "bg-muted text-muted-foreground hover:bg-muted"
-              : statusState === "accepted"
+              : status === "accepted"
               ? "bg-green-500"
-              : statusState === "requested"
+              : status === "requested"
               ? "bg-yellow-500"
-              : statusState === "canceled" || statusState === "rejected"
+              : status === "canceled" || status === "rejected"
               ? "bg-destructive dark:text-foreground hover:dark:text-background"
               : ""
           )}
@@ -145,7 +146,7 @@ export function TutorSessionCard({
             </a>
           </div>
         )}
-        {statusState === "accepted" && rawDateTime > new Date() && (
+        {status === "accepted" && rawDateTime > new Date() && (
           <div className="flex space-x-2">
             <CalendarPlus />
             <a
@@ -161,6 +162,14 @@ export function TutorSessionCard({
           <LibraryBig />
           <p>{topic}</p>
         </div>
+        {cancelReason && (
+          <div className="flex space-x-2">
+            <MessageSquare className="shrink-0" />
+            <p className="min-w-0 whitespace-pre-line [overflow-wrap:anywhere]">
+              Motivo de la cancelación: {cancelReason}
+            </p>
+          </div>
+        )}
         <div className="flex space-x-2">
           <Hourglass />
           <p>{duration === 30 ? "30 min" : `${duration / 60}h`.replace(".0", "")}</p>
@@ -198,52 +207,27 @@ export function TutorSessionCard({
         </div>
       </CardContent>
       <CardFooter className="flex justify-between items-center space-x-2">
-        {statusState === "accepted" && rawDateTime > new Date() ? (
-          <>
-            <CancelDialog
-              setState={setStatusState}
-              sessionId={sessionId}
-            />
-          </>
-        ) : statusState === "accepted" &&
-          rawDateTime < new Date() &&
-          rateState === null ? (
-          <>
-            <ReportSessionDialog
-              buttonText="Reportar"
-              sessionId={sessionId}
-            />
-            <RateDialog
-              buttonText="Calificar"
-              role="tutor"
-              sessionId={sessionId}
-            ></RateDialog>
-          </>
-        ) : statusState === "accepted" &&
-          rawDateTime < new Date() &&
-          rateState !== null ? (
-          <div className="flex gap-2">
-            <p>{rateState}</p> <Star className="h-6 w-6 fill-yellow-200" />
-          </div>
+        {status === "accepted" && rawDateTime > new Date() ? (
+          <CancelDialog sessionId={sessionId} />
+        ) : status === "accepted" ? (
+          <SessionFeedback
+            sessionId={sessionId}
+            role="tutor"
+            rate={rate}
+            reported={reported}
+            ended={hasSessionEnded(rawDateTime, duration)}
+          />
         ) : displayStatus === "requested" ? (
           <>
-            <RejectDialog
-              setState={setStatusState}
-              sessionId={sessionId}
-            />
-            <AcceptDialog
-              setState={setStatusState}
-              sessionId={sessionId}
-              online={online}
-              place={place}
-            />
+            <RejectDialog sessionId={sessionId} />
+            <AcceptDialog sessionId={sessionId} online={online} place={place} />
           </>
         ) : displayStatus === "unanswered" ? (
           <p className="text-sm text-muted-foreground">
             El plazo para responder terminó {RESPONSE_DEADLINE_LABEL} antes de la
             tutoría. Si tus horarios cambiaron, actualízalos en tu perfil.
           </p>
-        ) : statusState === "canceled" ? null : null}
+        ) : null}
       </CardFooter>
     </Card>
   );

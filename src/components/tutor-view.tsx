@@ -16,6 +16,8 @@ export async function TutorView() {
     topic: string;
     rawDateTime: Date;
     rate: number | null;
+    reported: boolean;
+    cancelReason: string | null;
     online: boolean;
     meetingUrl: string | null;
   }[] = await getTutorSessions();
@@ -30,8 +32,8 @@ export async function TutorView() {
             Estas son tus solicitudes de tutorías recibidas
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4  max-w-screen-2xl w-full pt-6">
-            {tutorSessions.map((row, index) => (
-              <TutorSessionCard {...row} key={index}></TutorSessionCard>
+            {tutorSessions.map((row) => (
+              <TutorSessionCard {...row} key={row.sessionId}></TutorSessionCard>
             ))}
           </div>
         </>

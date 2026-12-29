@@ -35,6 +35,8 @@ const row = (status: string) => ({
   topic: "Integrales",
   studentRating: null,
   tutorRating: null,
+  cancelReason: "Tengo examen",
+  reports: [] as { id: number }[],
   course: { name: "Cálculo 1" },
   tutor: person,
   student: person,
@@ -63,6 +65,32 @@ describe("enlace de la videollamada en las tarjetas", () => {
       ["requested", true, null],
       ["canceled", true, null],
     ]);
+  });
+});
+
+describe("cancelación y reporte en las tarjetas", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(auth).mockResolvedValue({ user: { id: "user1" } } as any);
+  });
+
+  it.each([
+    ["getStudentSessions", getStudentSessions],
+    ["getTutorSessions", getTutorSessions],
+  ])("%s debería entregar el motivo solo si se canceló, y solo el reporte propio", async (_name, query) => {
+    vi.mocked(db.individualSession.findMany).mockResolvedValue([
+      row("canceled"),
+      { ...row("accepted"), reports: [{ id: 3 }] },
+    ] as any);
+
+    const sessions = await query();
+
+    expect(sessions.map((s) => [s.status, s.cancelReason, s.reported])).toEqual([
+      ["canceled", "Tengo examen", false],
+      ["accepted", null, true],
+    ]);
+    const args = vi.mocked(db.individualSession.findMany).mock.calls[0][0] as any;
+    expect(args.include.reports.where).toEqual({ reporterId: "user1" });
   });
 });
 
@@ -199,6 +227,8 @@ describe("tutorías por calificar", () => {
             { studentId: "user1", studentRating: null },
             { tutorId: "user1", tutorRating: null },
           ],
+          // Quien reportó no vuelve a verla, aunque su nota vuelva a null.
+          reports: { none: { reporterId: "user1" } },
         },
       })
     );

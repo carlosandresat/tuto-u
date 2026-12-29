@@ -1,7 +1,12 @@
+"use client";
+
+import { useState } from "react";
+import { Loader2 } from "lucide-react";
 import {
   Dialog,
   DialogTrigger,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogFooter,
@@ -10,53 +15,57 @@ import {
 import { Button } from "@/components/ui/button";
 import { rejectSession } from "@/actions/sessions-data";
 import { toast } from "@/components/ui/use-toast";
+import { useSessionAction } from "@/components/use-session-action";
 
 export function RejectDialog({
   sessionId,
   setState,
 }: {
   sessionId: number;
-  setState: any;
+  /** Opcional: la lista ya se actualiza sola. */
+  setState?: (status: string) => void;
 }) {
+  const [open, setOpen] = useState(false);
+  const { isPending, run } = useSessionAction();
+
+  function reject() {
+    run(() => rejectSession(sessionId), {
+      onSuccess: () => {
+        setOpen(false);
+        setState?.("rejected");
+      },
+      onError: (error) =>
+        toast({
+          variant: "destructive",
+          title: "La sesión no se rechazó",
+          description: error,
+        }),
+    });
+  }
+
   return (
-    <Dialog>
+    <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button variant="secondary">Rechazar</Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Confirmar rechazo</DialogTitle>
+          <DialogDescription className="text-base text-foreground">
+            ¿Estás seguro de que deseas rechazar la tutoría?
+          </DialogDescription>
         </DialogHeader>
-        <h4 className="scroll-m-20 text-xl font-semibold tracking-tight">
-          ¿Estás seguro de que deseas rechazar la tutoría?
-        </h4>
 
-        <DialogFooter className="sm:justify-end flex flex-col">
-          <DialogClose asChild>
-            <Button
-              variant="destructive"
-              onClick={async () => {
-                const res = await rejectSession(sessionId);
-                if ("error" in res) {
-                  toast({
-                    variant: "destructive",
-                    title: "La sesión no se rechazó",
-                    description: res.error,
-                  });
-                  return;
-                }
-                setState("rejected");
-                window.location.reload();
-              }}
-            >
-              Aceptar
-            </Button>
-          </DialogClose>
+        <DialogFooter className="flex flex-col gap-2 sm:flex-row sm:justify-end">
           <DialogClose asChild>
             <Button type="button" variant="secondary">
               Cerrar
             </Button>
           </DialogClose>
+          <Button variant="destructive" disabled={isPending} onClick={reject}>
+            {isPending && <Loader2 className="animate-spin" aria-hidden />}
+            Rechazar tutoría
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

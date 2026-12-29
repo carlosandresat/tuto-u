@@ -1,3 +1,6 @@
+"use client";
+
+import { useState } from "react";
 import {
   Dialog,
   DialogTrigger,
@@ -15,16 +18,18 @@ export function ReportSessionDialog({
   buttonText: string;
   sessionId: number;
 }) {
+  const [open, setOpen] = useState(false);
+
   return (
-    <Dialog>
+    <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button variant="secondary">{buttonText}</Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>Reportar tutoría</DialogTitle>
         </DialogHeader>
-        <ReportSessionForm sessionId={sessionId} />
+        <ReportSessionForm sessionId={sessionId} onSuccess={() => setOpen(false)} />
       </DialogContent>
     </Dialog>
   );

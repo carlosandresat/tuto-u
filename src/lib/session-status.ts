@@ -6,15 +6,16 @@
  * Ninguna pantalla debe mostrar el valor crudo: las tarjetas usan la etiqueta en
  * singular y las estadísticas de admin la etiqueta en plural.
  *
- * Aquí viven también los dos plazos que dependen de la fecha de la sesión: hasta
- * cuándo responde el tutor y hasta cuándo se califica o reporta. Se calculan al
+ * Aquí viven también los plazos que dependen de la fecha de la sesión: hasta cuándo
+ * responde el tutor, y desde y hasta cuándo se califica o reporta. Se calculan al
  * leer; no se guardan ni hay una tarea programada.
  *
  * Archivo puro: lo importan componentes cliente, las acciones y la capa de datos.
  */
 import { RATING_PROMPT_DAYS } from "@/lib/booking-rules";
 
-const MS_PER_HOUR = 60 * 60 * 1000;
+const MS_PER_MINUTE = 60 * 1000;
+const MS_PER_HOUR = 60 * MS_PER_MINUTE;
 
 export const STORED_SESSION_STATUSES = [
   "requested",
@@ -63,6 +64,23 @@ export function getDisplayStatus(
  */
 export function getRatingWindowStart(now: Date = new Date()): Date {
   return new Date(now.getTime() - RATING_PROMPT_DAYS * 24 * MS_PER_HOUR);
+}
+
+/**
+ * Inicio más reciente con el que una tutoría de esta duración ya terminó; ese
+ * instante se incluye. Se califica desde que termina y se reporta desde que empieza.
+ */
+export function getEndedCutoff(durationMinutes: number, now: Date = new Date()): Date {
+  return new Date(now.getTime() - durationMinutes * MS_PER_MINUTE);
+}
+
+/** ¿Ya pasó la hora de fin de la tutoría? */
+export function hasSessionEnded(
+  sessionDateTime: Date,
+  durationMinutes: number,
+  now: Date = new Date()
+): boolean {
+  return sessionDateTime.getTime() <= getEndedCutoff(durationMinutes, now).getTime();
 }
 
 /** Claves de las estadísticas: los estados guardados más los tres derivados. */
