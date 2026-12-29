@@ -106,7 +106,7 @@ const sections: LegalSection[] = [
         </li>
         <li>
           Gestionar las tutorías abiertas. Te escribimos cuando te unes a una, con el evento para tu calendario, y si
-          el tutor la cancela. Al tutor no le escribimos cada vez que alguien se une o sale: lo ve en su inicio.
+          se cancela. Al tutor no le escribimos cada vez que alguien se une o sale: lo ve en su inicio.
         </li>
         <li>Calcular las calificaciones promedio de los tutores y otorgar logros.</li>
         <li>

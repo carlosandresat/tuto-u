@@ -137,8 +137,8 @@ const sections: LegalSection[] = [
             inscripción ya cerró, no podrás volver a unirte.
           </li>
           <li>
-            <strong>Cancelar.</strong> El tutor puede cancelarla hasta la hora de inicio y no se puede deshacer. En ese
-            caso avisamos por correo a los inscritos.
+            <strong>Cancelar.</strong> El tutor puede cancelarla hasta la hora de inicio y no se puede deshacer. Si
+            suspendemos su cuenta, podemos cancelarla nosotros. En ambos casos avisamos por correo a los inscritos.
           </li>
         </ul>
       </>
@@ -253,7 +253,7 @@ const sections: LegalSection[] = [
           </li>
           <li>
             tus tutorías no se cancelan solas: no podrás verlas ni cancelarlas, pero la otra persona sí puede cancelar
-            una individual o salir de una abierta.
+            una individual o salir de una abierta, y nosotros podemos cancelar las abiertas que publicaste.
           </li>
         </ul>
         <p>
