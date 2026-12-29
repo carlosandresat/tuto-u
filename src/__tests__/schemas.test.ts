@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
+  NewPasswordSchema,
   LoginSchema,
   RegisterSchema,
   ResetSchema,
@@ -116,7 +117,7 @@ describe("Schemas de Validación", () => {
       expect(resultLong.success).toBe(false);
     });
 
-    it("debería rechazar contraseñas fuera del rango de 8 a 16 caracteres", () => {
+    it("debería rechazar contraseñas fuera del rango de 8 a 64 caracteres", () => {
       const resultShort = RegisterSchema.safeParse({
         firstname: "Juan",
         lastname: "Perez",
@@ -130,10 +131,22 @@ describe("Schemas de Validación", () => {
         firstname: "Juan",
         lastname: "Perez",
         email: "juan.perez@yachaytech.edu.ec",
-        password: "contrasenademasiadolargaparaelregistro",
+        password: "a".repeat(65),
         acceptTerms: true,
       });
       expect(resultLong.success).toBe(false);
+    });
+
+    it("debería aceptar una frase larga al registrarse y al cambiar la contraseña", () => {
+      const password = "a".repeat(64);
+      expect(RegisterSchema.shape.password.safeParse(password).success).toBe(true);
+      expect(NewPasswordSchema.safeParse({ password }).success).toBe(true);
+    });
+
+    it("debería rechazar una contraseña que bcrypt recortaría", () => {
+      // 40 caracteres, pero 80 bytes: sin el límite, los últimos 4 no contarían.
+      expect(NewPasswordSchema.safeParse({ password: "ñ".repeat(40) }).success).toBe(false);
+      expect(NewPasswordSchema.safeParse({ password: "ñ".repeat(36) }).success).toBe(true);
     });
 
     it("debería rechazar un registro sin aceptar los términos", () => {
