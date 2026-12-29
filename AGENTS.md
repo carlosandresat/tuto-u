@@ -117,6 +117,10 @@ Send through the helpers in `src/lib/mail.ts`. They never throw: check `ok` in t
 
 With `pnpm dev`, emails are printed to the console unless `ENABLE_EMAIL_IN_DEV=true`. Vercel previews send real emails.
 
+## Error reporting
+
+Sentry stays off unless `NEXT_PUBLIC_SENTRY_DSN` is set. It only receives errors that nobody caught, and `src/lib/sentry-privacy.ts` decides what leaves the app. Never put personal data in the message of an `Error`.
+
 ## UI
 
 - Wrap pages in `<PageContainer>`. Sizes: `default` for text pages, `xl` for profile and settings, `2xl` for grids and dashboards, `full` for landing sections. It already clears the fixed navbar: do not add `pt-32` or similar.
