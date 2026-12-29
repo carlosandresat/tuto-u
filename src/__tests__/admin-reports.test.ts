@@ -98,6 +98,14 @@ describe("data/admin-reports", () => {
               suspendedAt: createdAt,
               suspendedUntil: null,
               suspensionReason: "Acoso",
+              openSessions: [
+                {
+                  id: 5,
+                  startsAt: createdAt,
+                  course: { name: "Física 1" },
+                  _count: { participants: 3 },
+                },
+              ],
             },
           },
         },
@@ -127,6 +135,7 @@ describe("data/admin-reports", () => {
             name: "Ana Pérez",
             email: "ana@yachaytech.edu.ec",
             suspension: null,
+            openSessions: [],
             suspensionBlocker: null,
           },
           counterpartAccount: {
@@ -134,6 +143,9 @@ describe("data/admin-reports", () => {
             name: "Luis Gómez",
             email: "luis@yachaytech.edu.ec",
             suspension: { since: createdAt, until: null, reason: "Acoso" },
+            openSessions: [
+              { id: 5, courseName: "Física 1", startsAt: createdAt, attendeeCount: 3 },
+            ],
             suspensionBlocker: null,
           },
           status: "dismissed",

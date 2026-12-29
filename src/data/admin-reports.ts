@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/admin";
 import { purgeExpiredContacts } from "@/lib/account-deletion";
-import { MODERATED_ACCOUNT_SELECT, toModeratedAccount } from "@/lib/moderated-account";
+import { moderatedAccountSelect, toModeratedAccount } from "@/lib/moderated-account";
 
 // DELIBERATE PII EXCEPTION: everywhere else in this codebase (see src/data/sessions.ts)
 // tutor/student email and whatsapp are only returned once a session's status is
@@ -18,13 +18,13 @@ type ReportParty = {
   retainedContact?: { fullname: string; email: string } | null;
 };
 
-const PARTY_SELECT = {
+const partySelect = () => ({
   select: {
-    ...MODERATED_ACCOUNT_SELECT,
+    ...moderatedAccountSelect(),
     whatsapp: true,
     retainedContact: RETAINED_CONTACT_SELECT,
-  },
-} as const;
+  } as const,
+});
 
 /** Una cuenta eliminada con un reporte reciente conserva un tiempo su contacto. */
 const partyIdentity = (party: ReportParty) =>
@@ -68,10 +68,11 @@ export const getReports = async () => {
 
   try {
     await purgeExpiredContacts();
+    const party = partySelect();
     const reports = await db.sessionReport.findMany({
       orderBy: { createdAt: "desc" },
       include: {
-        reporter: PARTY_SELECT,
+        reporter: party,
         resolvedBy: { select: { firstname: true, lastname: true } },
         session: {
           select: {
@@ -84,13 +85,13 @@ export const getReports = async () => {
                 name: true,
               },
             },
-            student: PARTY_SELECT,
-            tutor: PARTY_SELECT,
+            student: party,
+            tutor: party,
           },
         },
         openParticipant: {
           select: {
-            student: PARTY_SELECT,
+            student: party,
             openSession: {
               select: {
                 id: true,
@@ -98,7 +99,7 @@ export const getReports = async () => {
                 topic: true,
                 status: true,
                 course: { select: { name: true } },
-                tutor: PARTY_SELECT,
+                tutor: party,
               },
             },
           },

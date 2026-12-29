@@ -94,7 +94,7 @@ export function SuspendAccountDialog({
           </li>
           <li>
             Las tutorías abiertas que publicó siguen en pie para quienes ya se unieron, que pueden
-            salir. Nadie más podrá unirse.
+            salir. Nadie más podrá unirse. Después de suspenderla, podrás cancelarlas aquí mismo.
           </li>
         </ul>
 

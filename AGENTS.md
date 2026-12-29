@@ -65,7 +65,7 @@ Admin code uses `requireAdmin()` or `requireMentorAdmin()` from `src/lib/admin.t
 
 Rating comments are private: public profiles show only the average and the count.
 
-**Suspended or deleted accounts** cannot sign in and must not be shown or offered. Filter people with `activeAccountWhere()` from `src/lib/account-status.ts`; it has its own `OR`, so combine it inside an `AND` if you need another. A suspension does not cancel any session.
+**Suspended or deleted accounts** cannot sign in and must not be shown or offered. Filter people with `activeAccountWhere()` from `src/lib/account-status.ts`; it has its own `OR`, so combine it inside an `AND` if you need another. A suspension does not cancel any session; an admin can cancel the open ones the tutor published.
 
 **Mutations**
 - Validate input with `safeParse` and a schema from `src/schemas/`.

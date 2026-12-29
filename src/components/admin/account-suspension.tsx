@@ -1,5 +1,6 @@
 import { LiftSuspensionDialog } from "@/components/admin/lift-suspension-dialog";
 import { SuspendAccountDialog } from "@/components/admin/suspend-account-dialog";
+import { SuspendedOpenSessions } from "@/components/admin/suspended-open-sessions";
 import { Badge } from "@/components/ui/badge";
 import { APP_TIME_ZONE_LABEL, formatAppDateTime } from "@/lib/app-time";
 import type { ModeratedAccount } from "@/lib/moderated-account";
@@ -13,7 +14,7 @@ export function AccountSuspension({
   /** Tras un cambio, para quien guarda la cuenta en su propio estado. */
   onChange?: () => void;
 }) {
-  const { id, name, suspension, suspensionBlocker } = account;
+  const { id, name, suspension, openSessions, suspensionBlocker } = account;
 
   if (suspension) {
     return (
@@ -27,6 +28,7 @@ export function AccountSuspension({
           </span>
         </div>
         {suspension.reason && <p className="break-words">Motivo: {suspension.reason}</p>}
+        <SuspendedOpenSessions sessions={openSessions} onChange={onChange} />
         <LiftSuspensionDialog userId={id} name={name} onChange={onChange} />
       </div>
     );

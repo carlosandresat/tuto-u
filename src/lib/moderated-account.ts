@@ -10,22 +10,35 @@ export type ModeratedAccount = {
   email: string | null;
   /** Suspensión vigente; null si no hay o ya venció. */
   suspension: { since: Date; until: Date | null; reason: string | null } | null;
+  /** Tutorías abiertas por empezar que publicó, solo si está suspendida: no puede cancelarlas. */
+  openSessions: { id: number; courseName: string; startsAt: Date; attendeeCount: number }[];
   /** Por qué no se puede suspender; null si se puede. */
   suspensionBlocker: string | null;
 };
 
-export const MODERATED_ACCOUNT_SELECT = {
-  id: true,
-  firstname: true,
-  lastname: true,
-  email: true,
-  deletedAt: true,
-  suspendedAt: true,
-  suspendedUntil: true,
-  suspensionReason: true,
-} satisfies Prisma.UserSelect;
+export const moderatedAccountSelect = (now: Date = new Date()) =>
+  ({
+    id: true,
+    firstname: true,
+    lastname: true,
+    email: true,
+    deletedAt: true,
+    suspendedAt: true,
+    suspendedUntil: true,
+    suspensionReason: true,
+    openSessions: {
+      where: { status: "published", startsAt: { gt: now } },
+      orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        startsAt: true,
+        course: { select: { name: true } },
+        _count: { select: { participants: { where: { status: "joined" } } } },
+      },
+    },
+  }) satisfies Prisma.UserSelect;
 
-type AccountRow = Prisma.UserGetPayload<{ select: typeof MODERATED_ACCOUNT_SELECT }>;
+type AccountRow = Prisma.UserGetPayload<{ select: ReturnType<typeof moderatedAccountSelect> }>;
 
 /** Única definición de a quién no puede suspender un admin. */
 export const getSuspensionBlocker = (
@@ -52,5 +65,13 @@ export const toModeratedAccount = (account: AccountRow, adminId: string): Modera
           reason: account.suspensionReason,
         }
       : null,
+  openSessions: isSuspended(account)
+    ? account.openSessions.map(({ id, course, startsAt, _count }) => ({
+        id,
+        courseName: course.name,
+        startsAt,
+        attendeeCount: _count.participants,
+      }))
+    : [],
   suspensionBlocker: getSuspensionBlocker(account, adminId),
 });
