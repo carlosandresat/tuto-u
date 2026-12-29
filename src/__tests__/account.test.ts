@@ -18,12 +18,16 @@ vi.mock("@/lib/login-throttle", async (importOriginal) => ({
 }));
 vi.mock("@vercel/blob", () => ({ del: vi.fn() }));
 vi.mock("@/lib/mail", () => ({ sessionCancelNotificationEmail: vi.fn() }));
+vi.mock("@/lib/open-session-mail", () => ({ sendOpenSessionCanceledEmails: vi.fn() }));
 vi.mock("@/data/ratings", () => ({ getTutorRatingSummaries: vi.fn() }));
 vi.mock("@/lib/db", () => {
   const many = () => ({ deleteMany: vi.fn(), updateMany: vi.fn(), findMany: vi.fn() });
   const db: any = {
     user: { findUnique: vi.fn(), updateMany: vi.fn() },
     individualSession: many(),
+    openSession: many(),
+    openSessionParticipant: many(),
+    openSessionDismissal: many(),
     sessionReport: { findFirst: vi.fn() },
     deletedAccountContact: { create: vi.fn(), deleteMany: vi.fn() },
     account: many(),
@@ -56,6 +60,7 @@ import {
   reserveLoginAttempt,
 } from "@/lib/login-throttle";
 import { sessionCancelNotificationEmail } from "@/lib/mail";
+import { sendOpenSessionCanceledEmails } from "@/lib/open-session-mail";
 
 const PASSWORD = "secreta123";
 const ana = {
@@ -63,6 +68,8 @@ const ana = {
   lastname: "Pérez",
   email: "ana@yachaytech.edu.ec",
   image: null,
+  suspendedAt: null,
+  suspendedUntil: null,
   password: bcrypt.hashSync(PASSWORD, 4),
 };
 const upcoming = {
@@ -80,6 +87,9 @@ beforeEach(() => {
   vi.mocked(db.user.findUnique).mockResolvedValue(ana as any);
   vi.mocked(db.user.updateMany).mockResolvedValue({ count: 1 });
   vi.mocked(db.individualSession.findMany).mockResolvedValue([upcoming] as any);
+  vi.mocked(db.openSession.findMany).mockResolvedValue([]);
+  vi.mocked(db.openSessionParticipant.findMany).mockResolvedValue([]);
+  vi.mocked(sendOpenSessionCanceledEmails).mockResolvedValue({ ok: true });
   vi.mocked(db.sessionReport.findFirst).mockResolvedValue(null);
   vi.mocked(sessionCancelNotificationEmail).mockResolvedValue({ ok: true });
 });
@@ -176,6 +186,90 @@ describe("actions/account - deleteAccount", () => {
   });
 });
 
+describe("actions/account - tutorías abiertas y suspensión", () => {
+  const taught = (id: number) => ({
+    id,
+    startsAt: new Date("2030-01-02T15:00:00Z"),
+    course: { name: "Física 1" },
+    participants: [
+      { student: { firstname: "Eva", lastname: "Ruiz", email: "eva@yachaytech.edu.ec" } },
+      { student: { firstname: "Cuenta", lastname: "eliminada", email: null } },
+    ],
+  });
+
+  it("debería avisar a los inscritos con el nombre real y sin un motivo", async () => {
+    vi.mocked(db.openSession.findMany).mockResolvedValue([taught(7)] as any);
+
+    await expect(deleteAccount({ password: PASSWORD })).rejects.toThrow("REDIRECT");
+
+    expect(sendOpenSessionCanceledEmails).toHaveBeenCalledExactlyOnceWith(
+      [{ email: "eva@yachaytech.edu.ec", name: "Eva Ruiz" }],
+      {
+        id: 7,
+        courseName: "Física 1",
+        tutorName: "Ana Pérez",
+        startsAt: taught(7).startsAt,
+        reason: null,
+      }
+    );
+  });
+
+  it("debería terminar y seguir avisando aunque falle un aviso", async () => {
+    vi.spyOn(console, "error").mockImplementationOnce(() => {});
+    vi.mocked(db.openSession.findMany).mockResolvedValue([taught(7), taught(8)] as any);
+    vi.mocked(sendOpenSessionCanceledEmails).mockRejectedValueOnce(new Error("plantilla"));
+
+    await expect(deleteAccount({ password: PASSWORD })).rejects.toThrow(
+      "REDIRECT /account-deleted"
+    );
+    expect(sendOpenSessionCanceledEmails).toHaveBeenCalledTimes(2);
+  });
+
+  it("NO debería avisar a nadie si falla la transacción", async () => {
+    vi.spyOn(console, "error").mockImplementationOnce(() => {});
+    vi.mocked(db.openSession.findMany).mockResolvedValue([taught(7)] as any);
+    vi.mocked(db.verificationToken.deleteMany).mockRejectedValueOnce(new Error("db caída"));
+
+    expect(await deleteAccount({ password: PASSWORD })).toHaveProperty("error");
+    expect(sendOpenSessionCanceledEmails).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["sin fecha final", null],
+    ["vigente", new Date("2999-01-01T00:00:00Z")],
+  ])("NO debería eliminar una cuenta con una suspensión %s", async (_, suspendedUntil) => {
+    vi.spyOn(console, "error").mockImplementationOnce(() => {});
+    vi.mocked(db.user.findUnique).mockResolvedValue({
+      ...ana,
+      suspendedAt: new Date("2026-01-01T00:00:00Z"),
+      suspendedUntil,
+    } as any);
+
+    expect(await deleteAccount({ password: PASSWORD })).toHaveProperty("error");
+    expect(db.user.updateMany).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it("debería eliminar una cuenta con una suspensión vencida, y borrar su motivo", async () => {
+    vi.mocked(db.user.findUnique).mockResolvedValue({
+      ...ana,
+      suspendedAt: new Date("2026-01-01T00:00:00Z"),
+      suspendedUntil: new Date("2026-01-02T00:00:00Z"),
+    } as any);
+
+    await expect(deleteAccount({ password: PASSWORD })).rejects.toThrow("REDIRECT");
+    expect(db.user.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          suspendedAt: null,
+          suspendedUntil: null,
+          suspensionReason: null,
+        }),
+      })
+    );
+  });
+});
+
 describe("lib/account-deletion - deleteProfilePicture", () => {
   it("debería borrar la foto solo en producción", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
@@ -231,6 +325,7 @@ describe("data/account-export - getAccountExport", () => {
       ],
       userAchievements: [],
       reports: [],
+      openDismissals: [],
     } as any);
     vi.mocked(db.mentorAssignment.findMany).mockResolvedValue([]);
     vi.mocked(getTutorRatingSummaries).mockResolvedValue(new Map());

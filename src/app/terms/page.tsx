@@ -6,6 +6,16 @@ import {
   LEGAL_CONTROLLER_NAME,
   TERMS_LAST_UPDATED,
 } from "@/lib/legal";
+import { RATING_PROMPT_DAYS } from "@/lib/booking-rules";
+import {
+  JOIN_DEADLINE_HOURS,
+  JOIN_LIMIT,
+  JOIN_LIMIT_WINDOW_HOURS,
+  MAX_CAPACITY,
+  MAX_PUBLISH_DAYS,
+  MIN_CAPACITY,
+  MIN_PUBLISH_HOURS,
+} from "@/lib/open-session-rules";
 import { ACCOUNT_ROUTE } from "@/routes";
 
 export const metadata: Metadata = {
@@ -25,8 +35,8 @@ const sections: LegalSection[] = [
       <>
         <p>
           Tuto-U es una plataforma que conecta a estudiantes que buscan apoyo académico con estudiantes que ofrecen
-          tutorías. Permite ver tutores, sus cursos, horarios y tarifas, solicitar sesiones individuales, calificarlas
-          y reportarlas.
+          tutorías. Permite ver tutores, sus cursos, horarios y tarifas, solicitar tutorías individuales, unirse a
+          tutorías abiertas, calificarlas y reportarlas.
         </p>
         <p>
           La opera <strong>{LEGAL_CONTROLLER_NAME}</strong>, {LEGAL_CONTROLLER_DESCRIPTION}. Tuto-U es un proyecto
@@ -75,7 +85,8 @@ const sections: LegalSection[] = [
           nivelación.
         </li>
         <li>
-          Al aceptar una solicitud te comprometes a asistir. Si no puedes, cancela con la mayor anticipación posible.
+          Al aceptar una solicitud o publicar una tutoría abierta te comprometes a asistir. Si no puedes, cancela con
+          la mayor anticipación posible.
         </li>
         <li>Eres el único responsable del contenido y de la calidad de las tutorías que das.</li>
       </ul>
@@ -86,9 +97,51 @@ const sections: LegalSection[] = [
     title: "Si solicitas tutorías",
     content: (
       <ul>
-        <li>Solicita sesiones solo si tienes intención de asistir, y cancela a tiempo si ya no puedes.</li>
-        <li>Respeta el tiempo de tu tutor y la tarifa que aceptaste al hacer la solicitud.</li>
+        <li>
+          Solicita una tutoría o únete a una abierta solo si tienes intención de asistir, y cancela o sal a tiempo si
+          ya no puedes.
+        </li>
+        <li>
+          Respeta el tiempo de tu tutor y el precio que aceptaste al hacer la solicitud o al unirte.
+        </li>
       </ul>
+    ),
+  },
+  {
+    id: "abiertas",
+    title: "Tutorías abiertas",
+    content: (
+      <>
+        <p>En una tutoría abierta, un tutor publica una sesión y varias personas se unen.</p>
+        <ul>
+          <li>
+            <strong>Publicar.</strong> El tutor elige un curso de los que da, el tema, la hora, el cupo (de{" "}
+            {MIN_CAPACITY} a {MAX_CAPACITY} personas) y el precio, y la publica entre {MIN_PUBLISH_HOURS} horas y{" "}
+            {MAX_PUBLISH_DAYS} días antes del inicio.
+          </li>
+          <li>
+            <strong>Precio.</strong> Es <strong>por persona</strong>: cada inscrito paga el precio publicado, sin
+            importar cuántos se unan.
+          </li>
+          <li>
+            <strong>Lugar.</strong> Si es presencial, el tutor debe elegir un lugar con aforo suficiente para todo el
+            cupo y que pueda usar a esa hora. Tuto-U no reserva espacios ni comprueba su aforo.
+          </li>
+          <li>
+            <strong>Unirte.</strong> Entras al instante, sin aprobación del tutor, mientras queden cupos y hasta{" "}
+            {JOIN_DEADLINE_HOURS} horas antes del inicio. Tú y el tutor verán el contacto del otro. Puedes unirte a{" "}
+            {JOIN_LIMIT} tutorías abiertas cada {JOIN_LIMIT_WINDOW_HOURS} horas, contando las que dejaste.
+          </li>
+          <li>
+            <strong>Salir.</strong> Puedes salir hasta la hora de inicio, sin penalización. Si sales cuando la
+            inscripción ya cerró, no podrás volver a unirte.
+          </li>
+          <li>
+            <strong>Cancelar.</strong> El tutor puede cancelarla hasta la hora de inicio y no se puede deshacer. En ese
+            caso avisamos por correo a los inscritos.
+          </li>
+        </ul>
+      </>
     ),
   },
   {
@@ -156,14 +209,28 @@ const sections: LegalSection[] = [
     title: "Calificaciones y reportes",
     content: (
       <ul>
+        <li>
+          Puedes calificar una tutoría desde que termina, y reportarla desde que empieza. Ambas opciones se cierran{" "}
+          {RATING_PROMPT_DAYS} días después del inicio, y cada una se puede usar una sola vez por tutoría. En una
+          abierta, el tutor puede calificar o reportar a cada inscrito por separado.
+        </li>
         <li>Califica con honestidad y según la sesión que realmente tuviste.</li>
         <li>
           Si algo salió mal, reporta la sesión. Los administradores de Tuto-U revisan los reportes y, para hacerlo,
-          pueden ver los datos de contacto de ambas partes.
+          pueden ver los datos de contacto de ambas partes. Te avisaremos por correo cuando cerremos el tuyo, sin
+          contarte el resultado.
         </li>
         <li>
-          Al reportar una sesión, tu calificación de esa sesión queda en 0 y la sesión deja de contar en los
-          promedios públicos.
+          Puedes reportar una tutoría que ya calificaste, y tu calificación se conserva. En cambio, después de
+          reportarla ya no podrás calificarla, aunque el reporte resulte infundado.
+        </li>
+        <li>
+          Una tutoría reportada deja de contar en los promedios públicos y para los logros, salvo que los
+          administradores declaren infundado el reporte. En una abierta, esto afecta solo a la inscripción reportada.
+        </li>
+        <li>
+          Si reportas una tutoría individual que no calificaste, guardamos un 0 como tu calificación. Ese 0 no cuenta
+          en los promedios, y se borra si el reporte se declara infundado.
         </li>
       </ul>
     ),
@@ -177,12 +244,28 @@ const sections: LegalSection[] = [
           Podemos suspender o eliminar una cuenta que incumpla estos términos, en especial ante acoso, fraude o faltas
           a la integridad académica.
         </p>
+        <p>Una suspensión puede tener fecha final o durar hasta que la levantemos. Mientras dure:</p>
+        <ul>
+          <li>no puedes iniciar sesión: al intentarlo verás el motivo y, si la tiene, la fecha final;</li>
+          <li>
+            tu perfil no se muestra, nadie puede solicitarte tutorías y nadie más puede unirse a las abiertas que
+            publicaste;
+          </li>
+          <li>
+            tus tutorías no se cancelan solas: no podrás verlas ni cancelarlas, pero la otra persona sí puede cancelar
+            una individual o salir de una abierta.
+          </li>
+        </ul>
+        <p>
+          Si crees que nos equivocamos, escríbenos a <ContactEmailLink />.
+        </p>
         <p>
           Puedes eliminar tu cuenta cuando quieras desde{" "}
           <Link href={ACCOUNT_ROUTE} className="underline underline-offset-4">
             Tu cuenta y tus datos
           </Link>
-          . Tus tutorías pendientes se cancelan.
+          . Tus tutorías pendientes se cancelan, también las abiertas que publicaste, y sales de aquellas a las que te
+          uniste.
         </p>
       </>
     ),

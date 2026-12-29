@@ -3,6 +3,8 @@ import {
   buildSessionIcs,
   escapeIcsText,
   foldIcsLine,
+  openSessionIcsFilename,
+  openSessionIcsUid,
   sessionIcsFilename,
   type SessionCalendarEvent,
 } from "@/lib/ics";
@@ -86,5 +88,24 @@ describe("archivo de calendario", () => {
 
   it("debería nombrar el archivo con el id de la sesión", () => {
     expect(sessionIcsFilename(42)).toBe("tutoria-42.ics");
+  });
+
+  it("no debería confundir una tutoría abierta con la individual del mismo id", () => {
+    const { sessionId, ...details } = base;
+    const ics = buildSessionIcs({ ...details, uid: openSessionIcsUid(sessionId) }, NOW);
+
+    expect(ics).toContain("UID:open-session-42@tutou.app\r\n");
+    expect(ics).not.toContain("UID:session-42@");
+    expect(openSessionIcsFilename(42)).not.toBe(sessionIcsFilename(42));
+  });
+
+  it("debería nombrar solo la materia en el evento del tutor de una abierta", () => {
+    const { sessionId, ...details } = base;
+    const ics = unfold(
+      buildSessionIcs({ ...details, withName: null, uid: openSessionIcsUid(sessionId) }, NOW)
+    );
+
+    expect(ics).toContain("SUMMARY:Tutoría abierta de Cálculo 1\r\n");
+    expect(ics).not.toContain("null");
   });
 });

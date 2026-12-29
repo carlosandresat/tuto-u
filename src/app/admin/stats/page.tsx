@@ -10,6 +10,7 @@ import { SignupsPerWeekChart } from "@/components/admin/charts/signups-per-week-
 import {
   getAveragePricePerCourse,
   getAveragePricePerDuration,
+  getOpenSessionStats,
   getSessionsByStatus,
   getSignupsPerWeek,
   getTutorSupply,
@@ -22,6 +23,7 @@ export default async function AdminStatsPage() {
     averagePricePerCourse,
     averagePricePerDuration,
     sessionsByStatus,
+    openSessions,
     signupsPerWeek,
     tutorSupply,
   ] = await Promise.all([
@@ -29,6 +31,7 @@ export default async function AdminStatsPage() {
     getAveragePricePerCourse(),
     getAveragePricePerDuration(),
     getSessionsByStatus(),
+    getOpenSessionStats(),
     getSignupsPerWeek(),
     getTutorSupply(),
   ]);
@@ -50,12 +53,31 @@ export default async function AdminStatsPage() {
           value={tutorSupply.activeTutors}
           description={`${tutorSupply.activeTutorsShare}% del total de usuarios`}
         />
-        <StatTile label="Sesiones completadas" value={completedSessions} />
+        <StatTile
+          label="Sesiones completadas"
+          value={completedSessions}
+          description="Solo individuales; las abiertas van aparte"
+        />
         <StatTile
           label="Tutores voluntarios"
           value={tutorSupply.voluntaryTutors}
           description="Tutores activos sin ninguna tarifa mayor a 0: voluntarios o con tarifa sin configurar"
         />
+      </div>
+
+      <h2 className="mb-4 w-full text-xl font-semibold">Tutorías abiertas</h2>
+      <div className="grid w-full grid-cols-1 gap-4 sm:grid-cols-3 mb-8">
+        <StatTile
+          label="Abiertas realizadas"
+          value={openSessions.held}
+          description="Con al menos una persona inscrita"
+        />
+        <StatTile
+          label="Inscripciones"
+          value={openSessions.participants}
+          description="Personas inscritas en las realizadas"
+        />
+        <StatTile label="Abiertas canceladas" value={openSessions.canceled} />
       </div>
 
       <div className="w-full mb-8">

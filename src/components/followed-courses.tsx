@@ -1,11 +1,25 @@
 import Link from "next/link";
 import { FollowCourseButton } from "@/components/follow-course-button";
+import { DismissButton } from "@/components/open-sessions/action-dialogs";
+import { JoinFooter } from "@/components/open-sessions/join-footer";
+import { OpenSessionCard, OpenSessionGrid } from "@/components/open-sessions/open-session-card";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { FollowedCourse } from "@/data/course-follows";
+import type { OpenSessionListing } from "@/data/open-sessions";
+import { APP_TIME_ZONE_LABEL } from "@/lib/app-time";
 
-/** Sección «Materias que sigues» del inicio. Sin ninguna, invita a seguir una. */
-export function FollowedCourses({ courses }: { courses: FollowedCourse[] }) {
+/**
+ * Sección «Materias que sigues» del inicio, con las tutorías abiertas de esas
+ * materias a las que la persona todavía se puede unir. Sin ninguna, invita a seguir una.
+ */
+export function FollowedCourses({
+  courses,
+  openSessions,
+}: {
+  courses: FollowedCourse[];
+  openSessions: OpenSessionListing[];
+}) {
   return (
     <section aria-labelledby="followed-courses" className="mt-24 w-full">
       <h2
@@ -14,6 +28,27 @@ export function FollowedCourses({ courses }: { courses: FollowedCourse[] }) {
       >
         Materias que sigues
       </h2>
+      {openSessions.length > 0 && (
+        <div className="mt-6 flex flex-col gap-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="text-xl font-semibold">Tutorías abiertas con cupo</h3>
+            <span className="text-xs text-muted-foreground">{APP_TIME_ZONE_LABEL}</span>
+          </div>
+          <OpenSessionGrid>
+            {openSessions.map((session) => (
+              <li key={session.id}>
+                <OpenSessionCard
+                  session={session}
+                  corner={
+                    <DismissButton openSessionId={session.id} courseName={session.courseName} />
+                  }
+                  footer={<JoinFooter session={{ ...session, viewer: "none" }} />}
+                />
+              </li>
+            ))}
+          </OpenSessionGrid>
+        </div>
+      )}
       {courses.length === 0 ? (
         <p className="mt-6 text-muted-foreground">
           Todavía no sigues ninguna. Toca «Seguir» en{" "}

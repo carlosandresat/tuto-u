@@ -17,8 +17,19 @@ export const LEGAL_CONTACT_EMAIL = "carlosarevalodev@gmail.com";
 // aceptar. Cambiarla vuelve a pedir la aceptación a TODAS las cuentas: hazlo
 // cuando el cambio sea de fondo, no por una errata. Usa la fecha (AAAA-MM-DD) y
 // no repitas un valor anterior. El texto de cada versión queda en git.
-export const TERMS_VERSION = "2026-12-21";
+//
+// La versión y las fechas de abajo son las del día en que el cambio se publica en
+// producción: si se fusiona otro día, ajústalas antes.
+export const TERMS_VERSION = "2026-12-28";
+
+// Qué cambió desde la versión anterior. Lo ve, al aceptar, quien ya había aceptado
+// una: reescríbelo cada vez que cambies TERMS_VERSION.
+export const TERMS_CHANGES = [
+  "Tutorías abiertas: te unes sin esperar aprobación, y tú y el tutor ven al instante el contacto del otro.",
+  "Reportes: puedes reportar aunque ya hayas calificado, y una tutoría reportada vuelve a contar si el reporte resulta infundado.",
+  "Suspensión de cuentas: qué pasa mientras dura y qué datos guardamos.",
+];
 
 // Al cambiar el contenido de un documento, actualiza su fecha.
-export const TERMS_LAST_UPDATED = "21 de diciembre de 2026";
-export const PRIVACY_LAST_UPDATED = "23 de diciembre de 2026";
+export const TERMS_LAST_UPDATED = "28 de diciembre de 2026";
+export const PRIVACY_LAST_UPDATED = "28 de diciembre de 2026";

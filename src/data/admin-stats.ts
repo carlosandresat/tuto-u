@@ -463,6 +463,42 @@ export const getSessionsByStatus = async (): Promise<SessionsByStatusRow[]> => {
 };
 
 // ---------------------------------------------------------------------------
+// Tutorías abiertas
+// ---------------------------------------------------------------------------
+
+export type OpenSessionStats = {
+  /** Ya empezaron y tenían al menos un inscrito. */
+  held: number;
+  /** Personas inscritas en las realizadas, sin quienes salieron. */
+  participants: number;
+  canceled: number;
+};
+
+/**
+ * Las abiertas van aparte de `getSessionsByStatus`: una sola reúne a varias personas y
+ * no pasa por solicitud ni respuesta, así que sumarlas cambiaría lo que mide ese gráfico.
+ * "Realizada" usa el mismo corte que "Completadas": la hora de inicio ya pasó.
+ */
+export const getOpenSessionStats = async (): Promise<OpenSessionStats> => {
+  await requireAdmin();
+
+  try {
+    const started = { status: "published", startsAt: { lt: new Date() } };
+    const [held, participants, canceled] = await Promise.all([
+      db.openSession.count({
+        where: { ...started, participants: { some: { status: "joined" } } },
+      }),
+      db.openSessionParticipant.count({ where: { status: "joined", openSession: started } }),
+      db.openSession.count({ where: { status: "canceled" } }),
+    ]);
+    return { held, participants, canceled };
+  } catch (error) {
+    console.error("Failed to fetch open session stats:", error);
+    throw new Error("Unable to fetch open session stats.");
+  }
+};
+
+// ---------------------------------------------------------------------------
 // Registros por semana
 // ---------------------------------------------------------------------------
 

@@ -1,6 +1,6 @@
 # Tuto-U: agent guide
 
-Peer-tutoring platform for Yachay Tech University (Ecuador), built with Next.js (App Router), Prisma and Postgres. Students request sessions from tutors; tutors set prices, courses and weekly hours, and accept or reject each request.
+Peer-tutoring platform for Yachay Tech University (Ecuador), built with Next.js (App Router), Prisma and Postgres. Students request sessions from tutors; tutors set prices, courses and weekly hours, and accept or reject each request. A tutor can also publish an open session, which several students join without approval.
 
 This is the shared source of instructions for every agent and contributor. `CLAUDE.md` only imports it. Keep it short: add what the code does not show, and fix or delete a line as soon as it stops being true. If this file and the code disagree, trust the code and report the mismatch.
 
@@ -57,9 +57,15 @@ if (!session?.user?.id) { /* data: throw · action: return { error } */ }
 const currentUserId = session.user.id;
 ```
 
-Admin code uses `requireAdmin()` or `requireMentorAdmin()` from `src/lib/admin.ts`. The only profile reads without a session are `getUserProfile` and `getUserNameByUsername`; they never return an email or WhatsApp.
+Admin code uses `requireAdmin()` or `requireMentorAdmin()` from `src/lib/admin.ts`. The only profile reads without a session are `getUserProfile` and `getUserNameByUsername`; they answer only for people who teach a course, and never return an email or WhatsApp.
 
-**Contact details** (email, WhatsApp, meeting link) are returned only when the session's `status` is `"accepted"`. Keep that condition in every session query. Rating comments are private: public profiles show only the average and the count.
+**Contact details** (email, WhatsApp, meeting link). Keep these conditions in every session query:
+- Individual session: only when its `status` is `"accepted"`.
+- Open session: only while it is `"published"` and the participant is `"joined"`, between the tutor and that participant. A participant never learns who the others are, only how many seats are left.
+
+Rating comments are private: public profiles show only the average and the count.
+
+**Suspended or deleted accounts** cannot sign in and must not be shown or offered. Filter people with `activeAccountWhere()` from `src/lib/account-status.ts`; it has its own `OR`, so combine it inside an `AND` if you need another. A suspension does not cancel any session.
 
 **Mutations**
 - Validate input with `safeParse` and a schema from `src/schemas/`.
@@ -95,12 +101,14 @@ Stored in UTC, shown and entered in Ecuador time (`America/Guayaquil`, UTC-5, no
 
 ## Sessions
 
-- Stored statuses are `requested`, `accepted`, `rejected` and `canceled` (one "l"). The last two are final. "Completada" and "Sin respuesta" are computed on read: see `src/lib/session-status.ts`.
-- Booking limits live in `src/lib/booking-rules.ts` and availability checks in `src/lib/tutor-availability.ts`. Do not repeat their numbers elsewhere.
+- Stored statuses of an individual session are `requested`, `accepted`, `rejected` and `canceled` (one "l"). The last two are final. "Completada" and "Sin respuesta" are computed on read: see `src/lib/session-status.ts`.
+- Booking limits live in `src/lib/booking-rules.ts`, those of open sessions in `src/lib/open-session-rules.ts`, and availability checks in `src/lib/tutor-availability.ts`. Do not repeat their numbers elsewhere.
 - Change a status with `updateMany`, putting the expected status and date in the `where`. If `count === 0`, return `{ error }`.
 - Requesting and accepting run inside `withTutorScheduleLock()`. Inside it, use only `tx` and do nothing slow, such as sending email.
+- Publishing and joining an open session take two locks through `withOpenSessionLocks()`: first the acting person's, then the tutor's schedule. Always in that order, or two people can block each other.
+- A session is rated from its end and reported from its start, even if already rated. Whoever reported can no longer rate.
 - On the client, wait for the action's result before changing the UI, and show `error` in a toast.
-- Public averages count only accepted, past sessions without a report.
+- Public averages count only past sessions that were accepted (or joined, if open), and ignore reported ones unless every report was dismissed as unfounded: use `WITHOUT_VALID_REPORT`. In an open session, a report affects only that participant.
 - Use `ACHIEVEMENT_IDS`, never a numeric id.
 
 ## Email

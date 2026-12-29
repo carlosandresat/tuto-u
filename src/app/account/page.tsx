@@ -37,8 +37,8 @@ export default function AccountPage() {
           <CardHeader>
             <CardTitle>Descargar mis datos</CardTitle>
             <CardDescription>
-              Un archivo JSON con tu cuenta, tu perfil, tus tutorías, tus calificaciones y comentarios,
-              tus reportes y tus logros.
+              Un archivo JSON con tu cuenta, tu perfil, tus tutorías individuales y abiertas, tus
+              calificaciones y comentarios, tus reportes y tus logros.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -62,12 +62,13 @@ export default function AccountPage() {
                 logros y comentarios.
               </li>
               <li>
-                Cancelamos tus tutorías pendientes y avisamos por correo a la otra persona, con tu
-                nombre.
+                Cancelamos tus tutorías pendientes, también las abiertas que publicaste, y avisamos
+                por correo a la otra persona o a los inscritos, con tu nombre.
               </li>
+              <li>Sales de las tutorías abiertas a las que te uniste y que no han empezado.</li>
               <li>
-                Tus tutorías pasadas y las calificaciones que diste siguen en el historial de la otra
-                persona, a nombre de «Cuenta eliminada».
+                Tus tutorías pasadas y las calificaciones que diste siguen en el historial de las
+                otras personas, a nombre de «Cuenta eliminada».
               </li>
               <li>
                 Si alguna de tus tutorías tuvo un reporte en los últimos {REPORT_CONTACT_RETENTION_DAYS}{" "}
