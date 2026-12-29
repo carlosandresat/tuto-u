@@ -96,7 +96,13 @@ describe("auth - sesiones tras un cambio de contraseña", () => {
     expect(result).toBeNull();
     expect(db.user.findUnique).toHaveBeenCalledWith({
       where: { id: "u1" },
-      select: { passwordChangedAt: true, termsVersion: true, deletedAt: true },
+      select: {
+        passwordChangedAt: true,
+        termsVersion: true,
+        deletedAt: true,
+        suspendedAt: true,
+        suspendedUntil: true,
+      },
     });
   });
 
@@ -139,6 +145,23 @@ describe("auth - sesiones tras un cambio de contraseña", () => {
     expect(
       await validateTokenAgainstPasswordChange({ sub: "u1", authTimeMs: Date.now() })
     ).toBeNull();
+  });
+
+  it.each([
+    ["sin fecha final", null, false],
+    ["con una fecha futura", new Date(Date.now() + 60_000), false],
+    ["ya vencida", new Date(Date.now() - 60_000), true],
+  ])("debería revisar en cada petición una suspensión %s", async (_caso, suspendedUntil, valid) => {
+    vi.mocked(db.user.findUnique).mockResolvedValue({
+      passwordChangedAt: null,
+      deletedAt: null,
+      suspendedAt: new Date(Date.now() - 120_000),
+      suspendedUntil,
+    } as any);
+    // La sesión empezó antes de la suspensión.
+    const token = { sub: "u1", authTimeMs: Date.now() - 300_000 };
+
+    expect(await jwtCallback({ token })).toBe(valid ? token : null);
   });
 
   it("debería mantener la sesión si la base falla, sin lanzar", async () => {

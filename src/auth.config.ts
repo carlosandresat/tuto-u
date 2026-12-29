@@ -4,6 +4,7 @@ import Credentials from "next-auth/providers/credentials"
 import { LoginSchema } from "@/schemas"
 import bcrypt from "bcryptjs"
 import { db } from "@/lib/db"
+import { ACCOUNT_SUSPENDED_CODE, isSuspended, type SuspensionFields } from "@/lib/account-status"
 import { TERMS_VERSION } from "@/lib/legal"
 import {
     LOGIN_BLOCKED_CODE,
@@ -37,7 +38,8 @@ export const DUMMY_PASSWORD_HASH =
 export const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
 
 /**
- * Decide si un token sigue valiendo después de un cambio de contraseña.
+ * Decide si un token sigue valiendo: deja de valer si la contraseña cambió después
+ * de iniciar sesión, o si la cuenta fue eliminada o está suspendida.
  *
  * Vive aquí, y no en src/auth.ts, para que también la use la instancia de
  * proxy.ts: si solo la tuviera auth.ts, el proxy daría por buena una sesión
@@ -63,11 +65,19 @@ export const validateTokenAgainstPasswordChange = async (
 ): Promise<JWT | null> => {
     if (!token.sub) return token
 
-    let user: { passwordChangedAt: Date | null; termsVersion: string | null; deletedAt: Date | null } | null
+    let user:
+        | ({ passwordChangedAt: Date | null; termsVersion: string | null; deletedAt: Date | null } & SuspensionFields)
+        | null
     try {
         user = await db.user.findUnique({
             where: { id: token.sub },
-            select: { passwordChangedAt: true, termsVersion: true, deletedAt: true },
+            select: {
+                passwordChangedAt: true,
+                termsVersion: true,
+                deletedAt: true,
+                suspendedAt: true,
+                suspendedUntil: true,
+            },
         })
     } catch (error) {
         // Ante una falla de la base se mantiene la sesión: cerrar la de todos
@@ -77,8 +87,8 @@ export const validateTokenAgainstPasswordChange = async (
         return token
     }
 
-    // La cuenta ya no existe o fue eliminada: la sesión tampoco vale.
-    if (!user || user.deletedAt) return null
+    // La cuenta ya no existe, fue eliminada o está suspendida: la sesión tampoco vale.
+    if (!user || user.deletedAt || isSuspended(user)) return null
 
     const authTimeMs = typeof token.authTimeMs === "number" ? token.authTimeMs : 0
     if (user.passwordChangedAt && user.passwordChangedAt.getTime() > authTimeMs) {
@@ -146,6 +156,14 @@ export default {
 
                     if (passwordsMatch) {
                         await releaseLoginAttempt("api", email, ip);
+                        // Solo aquí, con la contraseña ya comprobada: antes, la
+                        // respuesta revelaría la suspensión a cualquiera. login()
+                        // reconoce el código y lee el motivo de la base.
+                        if (isSuspended(user)) {
+                            const suspended = new CredentialsSignin();
+                            suspended.code = ACCOUNT_SUSPENDED_CODE;
+                            throw suspended;
+                        }
                         // Respaldo de seguridad: cierra un POST directo a
                         // /api/auth/callback/credentials que evite la acción
                         // login() por completo. No puede llevar un mensaje útil

@@ -9,6 +9,12 @@ import { headers } from "next/headers";
 import { AuthError } from "next-auth";
 import { db } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
+import {
+  ACCOUNT_SUSPENDED_CODE,
+  isSuspended,
+  type SuspensionFields,
+} from "@/lib/account-status";
+import { APP_TIME_ZONE_LABEL, formatAppDateTime } from "@/lib/app-time";
 import { TERMS_VERSION } from "@/lib/legal";
 import { resolveUserIdentity } from "@/lib/user-identity";
 import {
@@ -35,6 +41,27 @@ const isRedirect = (error: unknown): boolean =>
 
 const LOGIN_FAILED_ERROR = "No se pudo iniciar sesión. Inténtalo de nuevo.";
 
+/** Si el inicio de sesión funciona no hay respuesta: signIn() redirige. */
+type LoginResult = {
+  error?: string;
+  verificationRequired?: boolean;
+  success?: string;
+  /** `until` ya viene en hora de Ecuador; null si no tiene fecha final. */
+  suspension?: { reason: string | null; until: string | null };
+};
+
+/** Lo que ve la persona suspendida. Úsalo solo tras comprobar la contraseña. */
+const suspensionNotice = (
+  user: SuspensionFields & { suspensionReason: string | null }
+): LoginResult => ({
+  suspension: {
+    reason: user.suspensionReason,
+    until: user.suspendedUntil
+      ? `${formatAppDateTime(user.suspendedUntil)} - ${APP_TIME_ZONE_LABEL}`
+      : null,
+  },
+});
+
 /**
  * Columnas de un P2002. Con el driver adapter de Prisma 7 (adapter-pg) los
  * campos llegan en `meta.driverAdapterError.cause.constraint.fields`, con
@@ -52,7 +79,25 @@ const uniqueViolationFields = (error: Prisma.PrismaClientKnownRequestError): str
   return Array.isArray(fields) ? fields.map(String) : [];
 };
 
-export const login = async (values: z.infer<typeof LoginSchema>, callbackUrl?: string) => {
+/** El motivo no viaja en el error de Auth.js: se lee aparte. */
+const readSuspension = async (email: string): Promise<LoginResult> => {
+  try {
+    const user = await db.user.findUnique({
+      where: { email },
+      select: { suspendedAt: true, suspendedUntil: true, suspensionReason: true },
+    });
+    // Puede haber vencido hace un instante: al reintentar, entra.
+    if (user && isSuspended(user)) return suspensionNotice(user);
+  } catch (error) {
+    console.error("[login] No se pudo leer la suspensión", error);
+  }
+  return { error: LOGIN_FAILED_ERROR };
+};
+
+export const login = async (
+  values: z.infer<typeof LoginSchema>,
+  callbackUrl?: string
+): Promise<LoginResult | undefined> => {
   const validatedFields = LoginSchema.safeParse(values);
 
   if (!validatedFields.success) {
@@ -93,6 +138,7 @@ export const login = async (values: z.infer<typeof LoginSchema>, callbackUrl?: s
 
       if (isUnverified && passwordsMatch) {
         await releaseLoginAttempt("form", email, ip);
+        if (isSuspended(existingUser!)) return suspensionNotice(existingUser!);
         await setPendingVerificationEmail(email);
         // Una contraseña incorrecta contra una cuenta sin verificar NO entra
         // a este bloque: cae directo a signIn() de abajo, authorize() devuelve
@@ -142,11 +188,18 @@ export const login = async (values: z.infer<typeof LoginSchema>, callbackUrl?: s
   } catch (error) {
     if (error instanceof AuthError) {
       switch (error.type) {
-        case "CredentialsSignin":
-          if ((error as AuthError & { code?: string }).code === LOGIN_BLOCKED_CODE) {
+        case "CredentialsSignin": {
+          const { code } = error as AuthError & { code?: string };
+          if (code === LOGIN_BLOCKED_CODE) {
             return { error: LOGIN_BLOCKED_MESSAGE };
           }
+          // authorize() solo lanza este código si la contraseña es correcta.
+          if (code === ACCOUNT_SUSPENDED_CODE) {
+            await releaseLoginAttempt("form", email, ip);
+            return readSuspension(email);
+          }
           return { error: "¡Credenciales inválidas!" };
+        }
         default:
           return { error: "¡Algo está mal!" };
       }

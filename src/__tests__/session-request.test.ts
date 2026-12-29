@@ -1,6 +1,7 @@
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import { db } from "@/lib/db";
 import { auth } from "@/auth";
+import { activeAccountWhere } from "@/lib/account-status";
 import { resolveSessionPrice, getActiveMentorIds } from "@/lib/mentors";
 import { newSessionTutorNotificationEmail } from "@/lib/mail";
 import { redirect } from "next/navigation";
@@ -207,7 +208,7 @@ describe("Server Actions - requestIndividualSession", () => {
     const result = await request();
 
     expect(db.tutorCourse.findFirst).toHaveBeenCalledWith({
-      where: { tutorId: "tutor1", courseId: 7 },
+      where: { tutorId: "tutor1", courseId: 7, tutor: activeAccountWhere(NOW) },
       select: { id: true, tutor: { select: { sessionModality: true } } },
     });
     expect(result).toEqual({
@@ -331,7 +332,7 @@ describe("Server Actions - requestIndividualSession", () => {
       })
     );
     expect(result).toEqual({
-      error_message: "El tutor ya tiene una tutoría aceptada en ese horario",
+      error_message: "El tutor ya tiene otra tutoría en ese horario",
     });
     expect(db.individualSession.create).not.toHaveBeenCalled();
   });
@@ -738,7 +739,7 @@ describe("Server Actions - getCourseSlots", () => {
     expect(db.tutorCourse.findMany).not.toHaveBeenCalled();
   });
 
-  it("debería excluir al usuario actual y a tutores sin horario o sin precios", async () => {
+  it("debería excluir al usuario actual, a cuentas inactivas y a tutores sin horario o sin precios", async () => {
     await getCourseSlots(7);
 
     expect(db.tutorCourse.findMany).toHaveBeenCalledWith(
@@ -746,7 +747,11 @@ describe("Server Actions - getCourseSlots", () => {
         where: {
           courseId: 7,
           tutorId: { not: "student1" },
-          tutor: { availabilities: { some: {} }, tutor_pricing: { some: {} } },
+          tutor: {
+            ...activeAccountWhere(NOW),
+            availabilities: { some: {} },
+            tutor_pricing: { some: {} },
+          },
         },
       })
     );

@@ -73,6 +73,7 @@ import {
   reserveLoginAttempt,
 } from "@/lib/login-throttle";
 import { db } from "@/lib/db";
+import { ACCOUNT_SUSPENDED_CODE } from "@/lib/account-status";
 import { TERMS_VERSION } from "@/lib/legal";
 import { signIn } from "@/auth";
 import { resolveUserIdentity } from "@/lib/user-identity";
@@ -143,6 +144,84 @@ describe("actions/login - verificación de correo", () => {
       vi.mocked(signIn).mockRejectedValue(redirect);
       await expect(login(credentials)).rejects.toBe(redirect);
       expect(releaseLoginAttempt).toHaveBeenCalledWith("form", YACHAY_EMAIL, "203.0.113.7");
+    });
+  });
+
+  describe("login - cuenta suspendida", () => {
+    const suspended = {
+      suspendedAt: new Date("2026-12-01T00:00:00Z"),
+      // 18:00 en Ecuador.
+      suspendedUntil: new Date("2999-01-05T23:00:00Z") as Date | null,
+      suspensionReason: "Acoso a otra persona",
+    };
+    const signInFailsWith = (code?: string) => {
+      const error = Object.assign(new AuthError("CredentialsSignin"), { code });
+      error.type = "CredentialsSignin" as any;
+      vi.mocked(signIn).mockRejectedValue(error);
+    };
+
+    it.each(["true", "false"])(
+      "debería mostrar motivo y fecha con la contraseña correcta (verificación: %s)",
+      async (enforced) => {
+        process.env.EMAIL_VERIFICATION_ENFORCED = enforced;
+        vi.mocked(db.user.findUnique).mockResolvedValue({
+          ...suspended,
+          password: "hash",
+          emailVerified: new Date(),
+        } as any);
+        signInFailsWith(ACCOUNT_SUSPENDED_CODE);
+
+        expect(await login({ email: YACHAY_EMAIL, password: "password123" })).toEqual({
+          suspension: {
+            reason: "Acoso a otra persona",
+            until: expect.stringMatching(/05 de enero de 2999.*18:00.*Hora de Ecuador/),
+          },
+        });
+        expect(releaseLoginAttempt).toHaveBeenCalledWith("form", YACHAY_EMAIL, "203.0.113.7");
+      }
+    );
+
+    it("NO debería revelar nada con una contraseña incorrecta", async () => {
+      vi.mocked(db.user.findUnique).mockResolvedValue({
+        ...suspended,
+        password: await bcrypt.hash("la-correcta", 4),
+        emailVerified: null,
+      } as any);
+      signInFailsWith("credentials");
+
+      expect(await login({ email: YACHAY_EMAIL, password: "incorrecta" })).toEqual({
+        error: "¡Credenciales inválidas!",
+      });
+    });
+
+    it("NO debería enviar un código de verificación a una cuenta suspendida", async () => {
+      vi.mocked(db.user.findUnique).mockResolvedValue({
+        ...suspended,
+        suspendedUntil: null,
+        password: await bcrypt.hash("password123", 4),
+        emailVerified: null,
+      } as any);
+
+      expect(await login({ email: YACHAY_EMAIL, password: "password123" })).toEqual({
+        suspension: { reason: "Acoso a otra persona", until: null },
+      });
+      expect(issueVerificationCode).not.toHaveBeenCalled();
+      expect(setPendingVerificationEmail).not.toHaveBeenCalled();
+      expect(signIn).not.toHaveBeenCalled();
+    });
+
+    it("debería pedir reintentar si la suspensión venció justo entonces", async () => {
+      vi.mocked(db.user.findUnique).mockResolvedValue({
+        ...suspended,
+        suspendedUntil: new Date(Date.now() - 1),
+        password: "hash",
+        emailVerified: new Date(),
+      } as any);
+      signInFailsWith(ACCOUNT_SUSPENDED_CODE);
+
+      expect(await login({ email: YACHAY_EMAIL, password: "password123" })).toEqual({
+        error: "No se pudo iniciar sesión. Inténtalo de nuevo.",
+      });
     });
   });
 

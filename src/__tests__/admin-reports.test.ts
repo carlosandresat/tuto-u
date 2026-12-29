@@ -7,6 +7,7 @@ import { requireAdmin } from "@/lib/admin";
 // función efectivamente llame a requireAdmin() antes de tocar la base.
 vi.mock("@/lib/admin", () => ({
   requireAdmin: vi.fn(),
+  getAdminEmailSet: () => new Set(["admin@yachaytech.edu.ec"]),
 }));
 
 vi.mock("@/lib/db", () => {
@@ -64,7 +65,12 @@ describe("data/admin-reports", () => {
           createdAt,
           reporterId: "student1",
           sessionId: 10,
+          status: "dismissed",
+          resolvedAt: createdAt,
+          resolvedBy: { firstname: "Eva", lastname: "Mora" },
+          adminNotes: "Sin pruebas",
           reporter: {
+            id: "student1",
             firstname: "Ana",
             lastname: "Pérez",
             email: "ana@yachaytech.edu.ec",
@@ -89,6 +95,9 @@ describe("data/admin-reports", () => {
               lastname: "Gómez",
               email: "luis@yachaytech.edu.ec",
               whatsapp: "0988888888",
+              suspendedAt: createdAt,
+              suspendedUntil: null,
+              suspensionReason: "Acoso",
             },
           },
         },
@@ -113,6 +122,24 @@ describe("data/admin-reports", () => {
           sessionTopic: "Derivadas",
           sessionCourse: "Cálculo I",
           sessionStatus: "accepted",
+          reporterAccount: {
+            id: "student1",
+            name: "Ana Pérez",
+            email: "ana@yachaytech.edu.ec",
+            suspension: null,
+            suspensionBlocker: null,
+          },
+          counterpartAccount: {
+            id: "tutor1",
+            name: "Luis Gómez",
+            email: "luis@yachaytech.edu.ec",
+            suspension: { since: createdAt, until: null, reason: "Acoso" },
+            suspensionBlocker: null,
+          },
+          status: "dismissed",
+          resolvedAt: createdAt,
+          resolvedByFullname: "Eva Mora",
+          adminNotes: "Sin pruebas",
         },
       ]);
     });
@@ -219,6 +246,28 @@ describe("data/admin-reports", () => {
       expect(report.counterpartEmail).toBe("luis@yachaytech.edu.ec");
       // Los vencidos se borran antes de leer.
       expect(db.deletedAccountContact.deleteMany).toHaveBeenCalled();
+    });
+
+    it("debería poner primero los abiertos y luego los cerrados, el último cierre arriba", async () => {
+      const person = { id: "u1", firstname: "Ana", lastname: "Pérez", email: null, whatsapp: null };
+      const session = { student: person, tutor: person, course: { name: "x" } };
+      const row = (id: number, status: string, resolvedAt: string | null) => ({
+        id,
+        status,
+        resolvedAt: resolvedAt && new Date(resolvedAt),
+        resolvedBy: null,
+        reporterId: "u1",
+        reporter: person,
+        session,
+      });
+      vi.mocked(db.sessionReport.findMany).mockResolvedValue([
+        row(5, "resolved", "2026-01-05"),
+        row(4, "open", null),
+        row(3, "dismissed", "2026-01-09"),
+        row(2, "open", null),
+      ] as any);
+
+      expect((await getReports()).map((report) => report.reportId)).toEqual([4, 2, 3, 5]);
     });
 
     it("debería lanzar un error genérico si la consulta a la base falla", async () => {

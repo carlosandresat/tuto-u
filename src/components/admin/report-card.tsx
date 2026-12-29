@@ -6,10 +6,17 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { AccountSuspension } from "@/components/admin/account-suspension";
+import { CloseReportDialog } from "@/components/admin/close-report-dialog";
 import type { getReports } from "@/data/admin-reports";
 import { formatAppDateTime } from "@/lib/app-time";
 
 type Report = Awaited<ReturnType<typeof getReports>>[number];
+
+const OUTCOME_LABELS: Record<string, string> = {
+  resolved: "Válido",
+  dismissed: "Infundado",
+};
 
 const STATUS_LABELS: Record<string, string> = {
   requested: "Solicitada",
@@ -18,6 +25,8 @@ const STATUS_LABELS: Record<string, string> = {
   cancelled: "Cancelada",
   canceled: "Cancelada",
   completed: "Completada",
+  // Tutorías abiertas.
+  published: "Publicada",
 };
 
 export function ReportCard({ report }: { report: Report }) {
@@ -33,11 +42,12 @@ export function ReportCard({ report }: { report: Report }) {
           </span>
         </div>
         <CardDescription>
-          Sesión de {report.sessionCourse} — {report.sessionTopic}
+          {report.isOpenSession ? "Tutoría abierta" : "Sesión"} de {report.sessionCourse} —{" "}
+          {report.sessionTopic}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <p className="whitespace-pre-wrap">{report.description}</p>
+        <p className="whitespace-pre-wrap break-words">{report.description}</p>
 
         <div className="grid gap-4 sm:grid-cols-2 text-sm border-t pt-4">
           <div>
@@ -49,6 +59,9 @@ export function ReportCard({ report }: { report: Report }) {
                 WhatsApp: {report.reporterWhatsapp}
               </p>
             )}
+            <div className="mt-3">
+              <AccountSuspension account={report.reporterAccount} />
+            </div>
           </div>
           <div>
             <p className="font-semibold">Contraparte</p>
@@ -59,6 +72,9 @@ export function ReportCard({ report }: { report: Report }) {
                 WhatsApp: {report.counterpartWhatsapp}
               </p>
             )}
+            <div className="mt-3">
+              <AccountSuspension account={report.counterpartAccount} />
+            </div>
           </div>
         </div>
 
@@ -67,6 +83,33 @@ export function ReportCard({ report }: { report: Report }) {
             {STATUS_LABELS[report.sessionStatus] ?? report.sessionStatus}
           </Badge>
           <span>Sesión programada: {formatAppDateTime(report.sessionDateTime)}</span>
+        </div>
+
+        <div className="border-t pt-4 text-sm">
+          {report.status === "open" ? (
+            <CloseReportDialog
+              reportId={report.reportId}
+              reporterName={report.reporterFullname}
+            />
+          ) : (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="secondary">
+                  {OUTCOME_LABELS[report.status] ?? report.status}
+                </Badge>
+                <span className="text-muted-foreground">
+                  Cerrado
+                  {report.resolvedByFullname && ` por ${report.resolvedByFullname}`}
+                  {report.resolvedAt && ` el ${formatAppDateTime(report.resolvedAt)}`}
+                </span>
+              </div>
+              {report.adminNotes && (
+                <p className="whitespace-pre-wrap break-words">
+                  <span className="font-semibold">Nota interna:</span> {report.adminNotes}
+                </p>
+              )}
+            </div>
+          )}
         </div>
       </CardContent>
     </Card>
