@@ -16,14 +16,17 @@ const OpenSessionCanceledEmail = ({
   courseName,
   sessionDateTime,
   reason,
+  canceledBy,
 }: {
   studentName: string;
   tutorName: string;
   courseName: string;
   /** Fecha y hora de la tutoría, ya formateada en hora de Ecuador. */
   sessionDateTime: string;
-  /** Lo que escribió el tutor; `null` si no dio un motivo. */
+  /** Lo que escribió quien canceló; `null` si no dio un motivo. */
   reason: string | null;
+  /** No le cuenta al inscrito que el tutor está suspendido. */
+  canceledBy: "tutor" | "admin";
 }) => (
   <Html lang="es">
     <Head />
@@ -38,8 +41,17 @@ const OpenSessionCanceledEmail = ({
             Hola <strong>{studentName}</strong>.
           </Text>
           <Text style={text}>
-            <strong>{tutorName}</strong> canceló la tutoría abierta a la que te uniste, programada
-            para el <strong>{sessionDateTime}</strong> (hora de Ecuador).
+            {canceledBy === "tutor" ? (
+              <>
+                <strong>{tutorName}</strong> canceló la tutoría abierta a la que te uniste
+              </>
+            ) : (
+              <>
+                El equipo de Tuto-U canceló la tutoría abierta de <strong>{tutorName}</strong> a la
+                que te uniste
+              </>
+            )}
+            , programada para el <strong>{sessionDateTime}</strong> (hora de Ecuador).
           </Text>
           {reason ? (
             <Text style={text}>

@@ -67,7 +67,11 @@ describe("correo al unirse", () => {
 
 describe("correo al cancelar", () => {
   it("debería escribir a cada inscrito por separado, sin nombrar a los demás", async () => {
-    await sendOpenSessionCanceledEmails([ana, beto], { ...summary, reason: "Estoy enferma" });
+    await sendOpenSessionCanceledEmails([ana, beto], {
+      ...summary,
+      reason: "Estoy enferma",
+      canceledBy: "tutor",
+    });
 
     const payloads = vi.mocked(sendEmails).mock.calls[0][0];
     expect(payloads.map(({ to }) => to)).toEqual([ana.email, beto.email]);
@@ -79,8 +83,17 @@ describe("correo al cancelar", () => {
     expect(toAna).not.toContain(beto.email);
   });
 
+  it("no debería atribuirle al tutor lo que canceló un administrador", async () => {
+    await sendOpenSessionCanceledEmails([ana], { ...summary, reason: null, canceledBy: "admin" });
+    const [{ react }] = vi.mocked(sendEmails).mock.calls[0][0];
+    const html = renderToStaticMarkup(react);
+    expect(html).toContain("El equipo de Tuto-U canceló");
+    expect(html).not.toContain("</strong> canceló");
+    expect(html).not.toMatch(/suspen/i);
+  });
+
   it("no debería mostrar un motivo que no se escribió", async () => {
-    await sendOpenSessionCanceledEmails([ana], { ...summary, reason: null });
+    await sendOpenSessionCanceledEmails([ana], { ...summary, reason: null, canceledBy: "tutor" });
     const [{ react }] = vi.mocked(sendEmails).mock.calls[0][0];
     expect(renderToStaticMarkup(react)).not.toContain("Motivo");
   });

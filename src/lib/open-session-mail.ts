@@ -68,10 +68,10 @@ export const sendOpenSessionJoinedEmail = (
     devLogContext: { openSessionId: session.id },
   });
 
-/** Avisa a cada inscrito, por separado, de que el tutor canceló. */
+/** Avisa a cada inscrito, por separado, de que se canceló. No dice por qué si nadie lo escribió. */
 export const sendOpenSessionCanceledEmails = (
   students: { email: string; name: string }[],
-  session: OpenSessionSummary & { reason: string | null }
+  session: OpenSessionSummary & { reason: string | null; canceledBy: "tutor" | "admin" }
 ): Promise<EmailResult> =>
   sendEmails(
     students.map((student) => ({
@@ -83,6 +83,7 @@ export const sendOpenSessionCanceledEmails = (
         courseName: session.courseName,
         sessionDateTime: formatAppDateTime(session.startsAt),
         reason: session.reason,
+        canceledBy: session.canceledBy,
       }),
       devLogContext: { openSessionId: session.id },
     }))

@@ -6,7 +6,8 @@ import { isSuspended } from "@/lib/account-status";
 import { db } from "@/lib/db";
 import { isActiveMentor } from "@/lib/mentors";
 import { hasAgendaConflict, withOpenSessionLocks } from "@/lib/open-session-agenda";
-import { sendOpenSessionCanceledEmails, sendOpenSessionJoinedEmail } from "@/lib/open-session-mail";
+import { cancelAndNotify, describeCancellation } from "@/lib/open-session-cancellation";
+import { sendOpenSessionJoinedEmail } from "@/lib/open-session-mail";
 import {
   JOIN_DEADLINE_HOURS,
   JOIN_LIMIT,
@@ -16,7 +17,6 @@ import {
 } from "@/lib/open-session-rules";
 import { allowsSessionMode } from "@/lib/session-modality";
 import { overlapsBusy } from "@/lib/tutor-availability";
-import { withTutorScheduleLock } from "@/lib/tutor-schedule-lock";
 import {
   CancelOpenSessionSchema,
   OpenSessionIdSchema,
@@ -334,8 +334,8 @@ export const leaveOpenSession = async (
 };
 
 /**
- * Cancelar: solo el tutor, antes del inicio, y es final. Con su candado, quien se
- * une a la vez o entra antes y recibe el aviso, o ya la encuentra cancelada.
+ * Cancelar: el tutor, antes del inicio, y es final. Si está suspendido, lo hace un
+ * administrador con `cancelSuspendedTutorSession` (src/actions/suspensions.ts).
  */
 export const cancelOpenSession = async (
   openSessionId: number,
@@ -356,31 +356,11 @@ export const cancelOpenSession = async (
 
   let canceled;
   try {
-    canceled = await withTutorScheduleLock(currentUserId, async (tx) => {
-      const now = new Date();
-      const { count } = await tx.openSession.updateMany({
-        where: {
-          id,
-          tutorId: currentUserId,
-          status: "published",
-          startsAt: { gt: now },
-        },
-        data: { status: "canceled", canceledAt: now, cancelReason },
-      });
-      if (count === 0) return null;
-
-      return tx.openSession.findUniqueOrThrow({
-        where: { id },
-        select: {
-          startsAt: true,
-          course: { select: { name: true } },
-          tutor: { select: { firstname: true, lastname: true } },
-          participants: {
-            where: { status: "joined" },
-            select: { student: { select: { firstname: true, lastname: true, email: true } } },
-          },
-        },
-      });
+    canceled = await cancelAndNotify({
+      id,
+      tutorId: currentUserId,
+      reason: cancelReason,
+      canceledBy: "tutor",
     });
   } catch (error) {
     console.error("[open-sessions] No se pudo cancelar", { openSessionId: id, error });
@@ -390,44 +370,8 @@ export const cancelOpenSession = async (
     return { error: "Ya no puedes cancelar esta tutoría." };
   }
 
-  const students = canceled.participants.flatMap(({ student }) =>
-    student.email
-      ? [{ email: student.email, name: `${student.firstname} ${student.lastname}` }]
-      : []
-  );
-  let notified = true;
-  if (students.length > 0) {
-    try {
-      const mail = await sendOpenSessionCanceledEmails(students, {
-        id,
-        courseName: canceled.course.name,
-        tutorName: `${canceled.tutor.firstname} ${canceled.tutor.lastname}`,
-        startsAt: canceled.startsAt,
-        reason: cancelReason,
-      });
-      notified = mail.ok;
-      if (!mail.ok) {
-        console.error("[open-sessions] No se pudo avisar la cancelación", {
-          openSessionId: id,
-          recipients: students.length,
-          error: mail.error,
-        });
-      }
-    } catch (error) {
-      notified = false;
-      console.error("[open-sessions] Falló el aviso de cancelación", { openSessionId: id, error });
-    }
-  }
-
   revalidateOpenSessions();
-  if (students.length === 0) {
-    return { success: "No había inscritos." };
-  }
-  return {
-    success: notified
-      ? "Avisamos por correo a los inscritos."
-      : "Los inscritos la verán cancelada en su inicio, pero no pudimos enviarles el correo.",
-  };
+  return { success: describeCancellation(canceled) };
 };
 
 /** Cierra con ✕ una tarjeta de «Materias que sigues». Solo cambia lo que ve esa persona. */
