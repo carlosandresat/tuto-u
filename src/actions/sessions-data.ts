@@ -10,8 +10,7 @@ import {
   sessionCancelNotificationEmail,
 } from "@/lib/mail";
 import { notifyAdminsOfNewReport } from "@/lib/report-mail";
-import { hasAcceptedConflict } from "@/lib/tutor-availability";
-import { withTutorScheduleLock } from "@/lib/tutor-schedule-lock";
+import { hasAgendaConflict, withAcceptanceLocks } from "@/lib/open-session-agenda";
 import { buildSessionIcs, sessionIcsFilename } from "@/lib/ics";
 import { RATING_PROMPT_DAYS } from "@/lib/booking-rules";
 import {
@@ -39,8 +38,11 @@ const UNAUTHORIZED_ERROR = "Debes iniciar sesión para realizar esta acción.";
 const INVALID_SESSION_ERROR = "Sesión inválida.";
 const NOT_FOUND_ERROR = "Sesión no encontrada.";
 const UNAVAILABLE_ERROR = "La sesión ya no está disponible para esta acción.";
-const CONFLICT_ERROR =
-  "Ya aceptaste otra tutoría que se cruza con este horario. Cancélala o rechaza esta solicitud.";
+const TUTOR_CONFLICT_ERROR =
+  "Ya tienes otra tutoría que se cruza con este horario. Libera esa hora o rechaza esta solicitud.";
+// Sin decir por qué: el tutor no tiene que saber qué otras tutorías toma el estudiante.
+const STUDENT_CONFLICT_ERROR =
+  "El estudiante ya no está disponible a esa hora. Puedes rechazar la solicitud.";
 
 const RATING_WINDOW_ERROR = `Solo puedes calificar o reportar una tutoría durante los ${RATING_PROMPT_DAYS} días siguientes.`;
 
@@ -219,28 +221,31 @@ const respondToSession = async (
         data: { status: response, ...acceptedDetails },
       });
 
-    // Un tutor no puede estar en dos tutorías a la vez. La solicitud misma no
-    // cuenta: si otro envío ya la aceptó, el `updateMany` no toca ninguna fila
-    // y la respuesta es que ya no está disponible. Comprobar y escribir van juntos bajo
-    // el candado del tutor, para que dos aceptaciones simultáneas no se crucen.
-    // Rechazar no ocupa la agenda, así que no lo necesita.
+    // Nadie puede estar en dos tutorías a la vez, ni como tutor ni como estudiante.
+    // La solicitud misma no cuenta: si otro envío ya la aceptó, el `updateMany` no
+    // toca ninguna fila y la respuesta es que ya no está disponible. Comprobar y
+    // escribir van juntos bajo los candados, para que dos aceptaciones simultáneas, o
+    // una aceptación y una inscripción, no se crucen. Rechazar no ocupa la agenda, así
+    // que no los necesita.
     const saved =
       response === "accepted"
-        ? await withTutorScheduleLock(currentUserId, async (tx) =>
-            (await hasAcceptedConflict(
-              currentUserId,
-              existingSession.sessionDateTime,
-              existingSession.duration,
-              tx,
-              id
-            ))
-              ? null
-              : saveResponse(tx)
-          )
+        ? await withAcceptanceLocks(currentUserId, existingSession.studentId, async (tx) => {
+            const isBusy = (userId: string) =>
+              hasAgendaConflict(
+                tx,
+                userId,
+                existingSession.sessionDateTime,
+                existingSession.duration,
+                id
+              );
+            if (await isBusy(currentUserId)) return { error: TUTOR_CONFLICT_ERROR };
+            if (await isBusy(existingSession.studentId)) return { error: STUDENT_CONFLICT_ERROR };
+            return saveResponse(tx);
+          })
         : await saveResponse(db);
 
-    if (!saved) {
-      return { error: CONFLICT_ERROR };
+    if ("error" in saved) {
+      return saved;
     }
 
     if (saved.count === 0) {

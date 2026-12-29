@@ -6,11 +6,12 @@ import { lockTutorSchedule } from "@/lib/tutor-schedule-lock";
 const MS_PER_MINUTE = 60 * 1000;
 // Como en tutor-availability: ninguna sesión dura un día.
 const LOOKBACK_MS = 24 * 60 * MS_PER_MINUTE;
+const LOCK_WAIT = { maxWait: 10_000, timeout: 15_000 };
 
 /**
- * Candado de las tutorías abiertas de una persona: sus uniones y lo que publica
- * van de una en una. Sin él, unirse a la vez a sesiones de tutores distintos se
- * saltaría el límite diario y el cruce de horarios.
+ * Candado de la agenda de una persona: unirse a una abierta, publicarla y que se
+ * acepte una individual suya van de una en una. Sin él, unirse a la vez a sesiones
+ * de tutores distintos se saltaría el límite diario y el cruce de horarios.
  *
  * Se toma SIEMPRE antes que el del tutor. Como su clave es otra, dos personas que
  * se unen cada una a la sesión de la otra no se esperan en círculo.
@@ -40,31 +41,55 @@ export const withOpenSessionLocks = <T>(
       await lockTutorSchedule(tx, tutorId);
       return run(tx);
     },
-    { maxWait: 10_000, timeout: 15_000 }
+    LOCK_WAIT
   );
+
+/**
+ * Ejecuta `run` con los candados para aceptar una individual: el de cada
+ * participante y el de la agenda del tutor. Los dos primeros van ordenados por id:
+ * así no se bloquean entre sí dos personas que se aceptan una solicitud mutuamente.
+ * Valen las mismas reglas que en `withOpenSessionLocks`.
+ */
+export const withAcceptanceLocks = <T>(
+  tutorId: string,
+  studentId: string,
+  run: (tx: Prisma.TransactionClient) => Promise<T>
+): Promise<T> =>
+  db.$transaction(async (tx) => {
+    for (const userId of [tutorId, studentId].sort()) {
+      await lockOpenSessionJoins(tx, userId);
+    }
+    await lockTutorSchedule(tx, tutorId);
+    return run(tx);
+  }, LOCK_WAIT);
 
 /**
  * ¿La persona ya tiene una tutoría que se cruza con esta? Cuenta las individuales
  * aceptadas, como estudiante o como tutor, las abiertas que publica y aquellas a
- * las que se unió. Llámala con el `tx` de `withOpenSessionLocks`.
- *
- * Aceptar una individual no toma el candado del estudiante, así que una
- * aceptación en ese mismo instante puede dejarlo con dos tutorías a la vez.
+ * las que se unió. Llámala con el `tx` de `withOpenSessionLocks` o de
+ * `withAcceptanceLocks`. Al aceptar, `ignoredSessionId` es la propia solicitud: si
+ * otro envío ya la aceptó, no choca consigo misma.
  */
 export async function hasAgendaConflict(
   tx: Prisma.TransactionClient,
   userId: string,
   start: Date,
-  durationMinutes: number
+  durationMinutes: number,
+  ignoredSessionId?: number
 ): Promise<boolean> {
-  if (await hasAcceptedConflict(userId, start, durationMinutes, tx)) return true;
+  if (await hasAcceptedConflict(userId, start, durationMinutes, tx, ignoredSessionId)) return true;
 
   const startsWithin = {
     gte: new Date(start.getTime() - LOOKBACK_MS),
     lt: new Date(start.getTime() + durationMinutes * MS_PER_MINUTE),
   };
   const asStudent = await tx.individualSession.findMany({
-    where: { studentId: userId, status: "accepted", sessionDateTime: startsWithin },
+    where: {
+      studentId: userId,
+      status: "accepted",
+      ...(ignoredSessionId === undefined ? {} : { id: { not: ignoredSessionId } }),
+      sessionDateTime: startsWithin,
+    },
     select: { sessionDateTime: true, duration: true },
   });
   const joined = await tx.openSession.findMany({
