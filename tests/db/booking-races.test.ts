@@ -79,7 +79,7 @@ describe("reservas simultáneas", () => {
     expect(results.filter((result) => "success" in result)).toHaveLength(1);
     expect(results.filter((result) => "error" in result)).toEqual(
       Array(SIMULTANEOUS - 1).fill({
-        error: expect.stringContaining("Ya aceptaste otra tutoría que se cruza"),
+        error: expect.stringContaining("Ya tienes otra tutoría que se cruza"),
       })
     );
   });

@@ -104,8 +104,8 @@ Stored in UTC, shown and entered in Ecuador time (`America/Guayaquil`, UTC-5, no
 - Stored statuses of an individual session are `requested`, `accepted`, `rejected` and `canceled` (one "l"). The last two are final. "Completada" and "Sin respuesta" are computed on read: see `src/lib/session-status.ts`.
 - Booking limits live in `src/lib/booking-rules.ts`, those of open sessions in `src/lib/open-session-rules.ts`, and availability checks in `src/lib/tutor-availability.ts`. Do not repeat their numbers elsewhere.
 - Change a status with `updateMany`, putting the expected status and date in the `where`. If `count === 0`, return `{ error }`.
-- Requesting and accepting run inside `withTutorScheduleLock()`. Inside it, use only `tx` and do nothing slow, such as sending email.
-- Publishing and joining an open session take two locks through `withOpenSessionLocks()`: first the acting person's, then the tutor's schedule. Always in that order, or two people can block each other.
+- Requesting runs inside `withTutorScheduleLock()`. Inside any of these locks, use only `tx` and do nothing slow, such as sending email.
+- Publishing and joining an open session use `withOpenSessionLocks()`, and accepting an individual one uses `withAcceptanceLocks()`. Both take the locks of the people involved first and the tutor's schedule last. Always in that order, or two people can block each other.
 - A session is rated from its end and reported from its start, even if already rated. Whoever reported can no longer rate.
 - On the client, wait for the action's result before changing the UI, and show `error` in a toast.
 - Public averages count only past sessions that were accepted (or joined, if open), and ignore reported ones unless every report was dismissed as unfounded: use `WITHOUT_VALID_REPORT`. In an open session, a report affects only that participant.

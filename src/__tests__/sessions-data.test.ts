@@ -149,10 +149,21 @@ describe("Acciones de ciclo de vida de la sesión", () => {
       const result = await acceptSession(7, { place: "Biblioteca" });
 
       expect(result).toEqual({ success: "La sesión fue aceptada." });
-      expect(calls).toEqual(["candado", "choque", "aceptar", "fin de la transacción", "correo"]);
-      const [sql, key] = tx.$executeRaw.mock.calls[0] as any;
-      expect(sql.join("?")).toContain("pg_advisory_xact_lock");
-      expect(key).toContain(TUTOR);
+      expect(calls).toEqual([
+        ...Array(3).fill("candado"),
+        // Como tutor y como estudiante, para cada participante.
+        ...Array(4).fill("choque"),
+        "aceptar",
+        "fin de la transacción",
+        "correo",
+      ]);
+      const locks = tx.$executeRaw.mock.calls as any[];
+      expect(locks[0][0].join("?")).toContain("pg_advisory_xact_lock");
+      expect(locks.map(([, key]) => key)).toEqual([
+        `open-session-join:${STUDENT}`,
+        `open-session-join:${TUTOR}`,
+        `tutor-schedule:${TUTOR}`,
+      ]);
       expect(db.individualSession.findMany).not.toHaveBeenCalled();
       expect(db.individualSession.updateMany).not.toHaveBeenCalled();
     });
@@ -314,7 +325,26 @@ describe("Acciones de ciclo de vida de la sesión", () => {
       );
       expect(result).toEqual({
         error:
-          "Ya aceptaste otra tutoría que se cruza con este horario. Cancélala o rechaza esta solicitud.",
+          "Ya tienes otra tutoría que se cruza con este horario. Libera esa hora o rechaza esta solicitud.",
+      });
+      expect(db.individualSession.updateMany).not.toHaveBeenCalled();
+      expect(sessionResponseNotificationEmail).not.toHaveBeenCalled();
+    });
+
+    it("no debería aceptar si el estudiante está ocupado, ni decirle al tutor por qué", async () => {
+      signInAs(TUTOR);
+      const row = buildSession();
+      vi.mocked(db.individualSession.findUnique).mockResolvedValue(row as any);
+      mockUpdateManyAgainst(row);
+      vi.mocked(db.individualSession.findMany).mockImplementation((async ({ where }: any) =>
+        where.studentId === STUDENT
+          ? [{ sessionDateTime: row.sessionDateTime, duration: 60 }]
+          : []) as any);
+
+      const result = await acceptSession(7, { place: "Biblioteca" });
+
+      expect(result).toEqual({
+        error: "El estudiante ya no está disponible a esa hora. Puedes rechazar la solicitud.",
       });
       expect(db.individualSession.updateMany).not.toHaveBeenCalled();
       expect(sessionResponseNotificationEmail).not.toHaveBeenCalled();
